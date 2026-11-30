@@ -84,8 +84,17 @@ def bind(editor, on_error=None) -> None:
         new_time = min(editor.selected.duration, round(new_time * fps) / fps)
         key_action("move_keyframe", property, old_time, new_time)
 
+    def add_key(property, time):
+        clip = editor.selected
+        if clip is None:
+            return
+        fps = editor.project.timeline.fps
+        time = min(clip.duration, max(0.0, round(time * fps) / fps))
+        editor.playback.seek(clip.timeline_start + time)
+        key_action("toggle_keyframe", property)
+
     bind_keyframes(
-        lambda *args: key_action("select_keyframe", *args), move_key,
+        lambda *args: key_action("select_keyframe", *args), move_key, add_key,
     )
 
 

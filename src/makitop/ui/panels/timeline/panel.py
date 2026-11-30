@@ -92,6 +92,7 @@ _transition_spans = ()
 _drag_keyframe = None  # (propriété, temps initial, temps provisoire)
 _on_key_select = None
 _on_key_move = None
+_on_key_add = None
 _KEY_ROW_H = 22
 _KEY_COLOR = (105, 210, 245, 255)
 _get_dragging_media = None   # Callable[[], Media | None]
@@ -446,9 +447,9 @@ def bind_text_drop(fn) -> None:
     _on_text_drop = fn
 
 
-def bind_keyframes(on_select, on_move):
-    global _on_key_select, _on_key_move
-    _on_key_select, _on_key_move = on_select, on_move
+def bind_keyframes(on_select, on_move, on_add=None):
+    global _on_key_select, _on_key_move, _on_key_add
+    _on_key_select, _on_key_move, _on_key_add = on_select, on_move, on_add
 
 
 def _toggle_keyframes(sender, value):
@@ -456,6 +457,7 @@ def _toggle_keyframes(sender, value):
     _show_keyframes = bool(value)
     if dpg.does_item_exist(_KEYFRAMES_BUTTON):
         dpg.bind_item_theme(_KEYFRAMES_BUTTON, _TOGGLE_ON_THEME if _show_keyframes else 0)
+    _redraw()
     _redraw()
 
 
@@ -605,6 +607,9 @@ def tick() -> None:
                     _redraw_static_only()
                     if _on_select is not None:
                         _on_select(clip)
+            elif (kf_hit := _in_keyframe_area(local_x, local_y)):
+                if _on_key_add is not None:
+                    _on_key_add(kf_hit[0], kf_hit[1])
             else:
                 # Clic sur zone vide : désélectionner + seek
                 if _selected_clip is not None:
@@ -798,8 +803,30 @@ def _content_height() -> int:
 
 def _expanded(row_idx):
     return (_show_keyframes and _selected_clip is not None
-            and (not isinstance(_selected_clip, TextClip) or bool(_selected_clip.keyframes))
             and any(c.id == _selected_clip.id for c in _tracks[row_idx]))
+
+
+def _in_keyframe_area(x: float, y: float):
+    """Renvoie (property, time) si le clic est dans la zone keyframe du clip sélectionné, sinon False."""
+    if _selected_clip is None:
+        return False
+    clip = _selected_clip
+    for row_idx in range(len(_tracks)):
+        if not _expanded(row_idx):
+            continue
+        kf_top = _row_top(row_idx) + _TRACK_H
+        kf_bottom = _row_top(row_idx) + _row_height(row_idx)
+        if kf_top <= y <= kf_bottom:
+            left = clip.timeline_start * _px_per_sec
+            right = clip.timeline_end * _px_per_sec
+            if left <= x <= right:
+                content_top = kf_top + 10
+                prop_idx = max(0, min(len(clip.keyframe_properties) - 1,
+                                      int((y - content_top) / _KEY_ROW_H)))
+                prop = clip.keyframe_properties[prop_idx]
+                time = max(0.0, min(clip.duration, x / _px_per_sec - clip.timeline_start))
+                return prop, time
+    return False
 
 
 def _row_height(row_idx):
@@ -1322,17 +1349,6 @@ def _draw_keyframes():
         dpg.draw_quad((x, y - 6), (x + 6, y), (x, y + 6), (x - 6, y),
                       fill=color, color=(245, 245, 255, 255), parent=_STATIC_LAYER,
                       tag=f"keyframe_{clip.id}_{key.property}_{key.time}")
-
-        if getattr(clip, "effects", ()) and w >= 24:
-            # Badge « fx » : le clip porte au moins un effet.
-            bx = x + w - 22
-            dpg.draw_rectangle(
-                (bx, clip_y + 3), (bx + 19, clip_y + 16),
-                fill=_COLOR_FX_BADGE, color=(0, 0, 0, 0), rounding=3,
-                parent=_STATIC_LAYER,
-            )
-            dpg.draw_text((bx + 4, clip_y + 3), "fx", color=_COLOR_CLIP_TEXT, size=12,
-                          parent=_STATIC_LAYER)
 
 
 def _draw_playhead() -> None:
