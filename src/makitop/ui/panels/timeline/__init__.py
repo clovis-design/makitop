@@ -5,6 +5,8 @@ from makitop.ui.panels.timeline.panel import (
     add_clip,
     bind_clip_moved,
     bind_clip_drag_start,
+    bind_clip_resize_start,
+    pointer_cue,
     bind_copy,
     bind_undo,
     bind_redo,
@@ -56,6 +58,7 @@ def bind(editor, on_error=None) -> None:
     bind_split(editor.split_at_playhead)
     bind_duplicate(editor.duplicate_selected)
     bind_clip_drag_start(lambda: _bridge_drag_start(editor))
+    bind_clip_resize_start(editor.push_undo)
     bind_undo(editor.undo)
     bind_redo(editor.redo)
     bind_copy(editor.copy_selected)
