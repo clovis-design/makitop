@@ -141,7 +141,7 @@ def create() -> None:
             # ── Bloc 1 : Zoom ──────────────────────────────────────────────────
             _icon_button("zoom_out", "timeline_zoom_out", "Zoom arrière  [Ctrl+-]", _zoom_out)
             _icon_button("zoom_in", "timeline_zoom_in", "Zoom avant  [Ctrl++]", _zoom_in)
-            dpg.add_separator()
+            dpg.add_spacer(width=8)
             # ── Bloc 2 : Presse-papier & sélection ────────────────────────────
             _icon_button("copy", "timeline_copy_clip",
                          "Copier le clip sélectionné  [Ctrl+C]", _copy_selected, enabled=False)
@@ -155,21 +155,20 @@ def create() -> None:
             _icon_button("delete", "timeline_delete_clip",
                          "Supprimer le clip sélectionné  [Suppr]", delete_selected,
                          enabled=False)
-            dpg.add_separator()
+            dpg.add_spacer(width=8)
             # ── Bloc 3 : Outils timeline ───────────────────────────────────────
             _icon_button("split", "timeline_split_clip",
                          "Découper le clip à la position de lecture  [Ctrl+B]",
                          _split_at_playhead)
-            dpg.add_separator()
+            dpg.add_spacer(width=8)
             _icon_button("undo", "timeline_undo",
                          "Annuler la dernière action  [Ctrl+Z]", _do_undo, enabled=False)
             _icon_button("redo", "timeline_redo", "Rétablir  [Ctrl+Y]", _do_redo,
                          enabled=False)
-            dpg.add_separator()
+            dpg.add_spacer(width=8)
             # Interrupteur : fond accentué tant que les images clés sont affichées.
             _icon_button("keyframes", _KEYFRAMES_BUTTON,
                          "Afficher/masquer les images clés  [Ctrl+K]", toggle_keyframes)
-        dpg.add_separator()
 
         # ── Zone principale : labels (fixe) + timeline (scrollable) ───────────
         with dpg.group(horizontal=True, tag=_MAIN_GROUP_TAG):
