@@ -244,10 +244,10 @@ def main() -> None:
                 media_panel.tick()
                 text_presets.tick()
             export_dialog.tick()
-            cue = (
-                preview.pointer_cue()
-                if native_cursor and not editor_blocked and not screens.home_shown() else None
-            )
+            if native_cursor and not editor_blocked and not screens.home_shown():
+                cue = timeline_panel.pointer_cue() or preview.pointer_cue()
+            else:
+                cue = None
             if native_cursor:
                 if cue is None:
                     native_cursor.reset()

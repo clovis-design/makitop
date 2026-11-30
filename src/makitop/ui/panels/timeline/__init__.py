@@ -5,6 +5,8 @@ from makitop.ui.panels.timeline.panel import (
     add_clip,
     bind_clip_moved,
     bind_clip_drag_start,
+    bind_clip_resize_start,
+    pointer_cue,
     bind_copy,
     bind_undo,
     bind_redo,
@@ -56,6 +58,7 @@ def bind(editor, on_error=None) -> None:
     bind_split(editor.split_at_playhead)
     bind_duplicate(editor.duplicate_selected)
     bind_clip_drag_start(lambda: _bridge_drag_start(editor))
+    bind_clip_resize_start(editor.push_undo)
     bind_undo(editor.undo)
     bind_redo(editor.redo)
     bind_copy(editor.copy_selected)
@@ -84,8 +87,17 @@ def bind(editor, on_error=None) -> None:
         new_time = min(editor.selected.duration, round(new_time * fps) / fps)
         key_action("move_keyframe", property, old_time, new_time)
 
+    def add_key(property, time):
+        clip = editor.selected
+        if clip is None:
+            return
+        fps = editor.project.timeline.fps
+        time = min(clip.duration, max(0.0, round(time * fps) / fps))
+        editor.playback.seek(clip.timeline_start + time)
+        key_action("toggle_keyframe", property)
+
     bind_keyframes(
-        lambda *args: key_action("select_keyframe", *args), move_key,
+        lambda *args: key_action("select_keyframe", *args), move_key, add_key,
     )
 
 
@@ -148,12 +160,6 @@ def _bridge_delete(editor, clip) -> None:
     editor._edited()
 
 
-def _bridge_drag(editor, clip) -> None:
-    """Le clip a déjà été modifié en place (timeline_start mis à jour).
-    L'undo a été poussé par _bridge_drag_start au début du drag."""
-    editor._edited()
-
-
 def _bridge_media_drop(editor, media, start: float, target_row: int) -> None:
     """Crée un clip à la position de drop et insère la nouvelle piste à target_row."""
     from makitop.ui.panels.timeline.panel import move_track_to
@@ -184,13 +190,27 @@ def _bridge_text_drop(editor, kind: str, start: float, target_row: int) -> None:
         pass
 
 
+_drag_in_progress: bool = False
+
+
 def _bridge_drag_start(editor) -> None:
+    global _drag_in_progress
     editor.push_undo()
+    _drag_in_progress = True
+
+
+def _bridge_drag(editor, clip) -> None:
+    global _drag_in_progress
+    _drag_in_progress = False
+    editor._edited()
 
 
 def _bridge_reorder(editor) -> None:
     """Réordonnancement de pistes via ▲/▼ : met à jour track et l'ordre des clips."""
-    editor.push_undo()
+    global _drag_in_progress
+    if not _drag_in_progress:
+        editor.push_undo()
+    _drag_in_progress = False
     track_rows = get_track_rows()  # list[list[str]], haut → bas
     id_to_clip = {c.id: c for c in editor.project.timeline.clips}
     for track, row_ids in enumerate(reversed(track_rows)):
