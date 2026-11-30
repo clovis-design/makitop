@@ -651,6 +651,8 @@ def tick() -> None:
                     (i for i, row in enumerate(_tracks) if clip in row), None
                 )
                 _drag_started = False
+                if _on_seek is not None:
+                    _on_seek(local_x / _px_per_sec)
                 if _selected_clip is not clip:
                     _selected_clip = clip
                     _redraw_static_only()
