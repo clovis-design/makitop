@@ -17,8 +17,44 @@ _DWMWCP_ROUND = 2
 _DWMWA_BORDER_COLOR = 34
 _MONITOR_DEFAULTTONEAREST = 2
 _SWP_NOSIZE = 0x0001
+_SWP_NOMOVE = 0x0002
 _SWP_NOZORDER = 0x0004
 _SWP_NOACTIVATE = 0x0010
+_SWP_FRAMECHANGED = 0x0020
+
+# Cadre natif invisible : Windows garde le redimensionnement, Aero Snap, etc.
+_GWL_STYLE = -16
+_GWLP_WNDPROC = -4
+_WS_POPUP = 0x80000000
+_WS_CAPTION = 0x00C00000
+_WS_SYSMENU = 0x00080000
+_WS_THICKFRAME = 0x00040000
+_WS_MINIMIZEBOX = 0x00020000
+_WS_MAXIMIZEBOX = 0x00010000
+_FRAME_STYLE = _WS_CAPTION | _WS_SYSMENU | _WS_THICKFRAME | _WS_MINIMIZEBOX | _WS_MAXIMIZEBOX
+_WM_GETMINMAXINFO = 0x0024
+_WM_STYLECHANGING = 0x007C
+_WM_NCCALCSIZE = 0x0083
+_WM_NCHITTEST = 0x0084
+_WM_NCACTIVATE = 0x0086
+_WM_NCLBUTTONDOWN, _WM_NCLBUTTONUP, _WM_NCLBUTTONDBLCLK = 0x00A1, 0x00A2, 0x00A3
+_WM_LBUTTONUP = 0x0202
+_VK_LBUTTON = 0x01
+_HTCLIENT, _HTCAPTION, _HTMAXBUTTON = 1, 2, 9
+_HTLEFT, _HTRIGHT, _HTTOP, _HTTOPLEFT, _HTTOPRIGHT = 10, 11, 12, 13, 14
+_HTBOTTOM, _HTBOTTOMLEFT, _HTBOTTOMRIGHT = 15, 16, 17
+_SW_MAXIMIZE, _SW_RESTORE = 3, 9
+# (gauche, droite, haut, bas) -> zone de redimensionnement
+_EDGE_HITS = {
+    (True, False, True, False): _HTTOPLEFT, (False, True, True, False): _HTTOPRIGHT,
+    (True, False, False, True): _HTBOTTOMLEFT, (False, True, False, True): _HTBOTTOMRIGHT,
+    (True, False, False, False): _HTLEFT, (False, True, False, False): _HTRIGHT,
+    (False, False, True, False): _HTTOP, (False, False, False, True): _HTBOTTOM,
+}
+# Références gardées en vie : si le ramasse-miettes libère la procédure, Windows plante.
+_installed: dict[int, object] = {}
+_max_pressed: set[int] = set()  # fenêtres dont le bouton agrandir est enfoncé
+_frame_paused: set[int] = set()  # fenêtres en plein écran : cadre non imposé
 
 
 @functools.cache
@@ -39,6 +75,39 @@ def _user32():
     user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                     ctypes.c_int, ctypes.c_int, wintypes.UINT]
     return user32
+
+
+@functools.cache
+def _frame_api():
+    """Fonctions Win32 du cadre natif (sous-classement de la procédure de fenêtre)."""
+    user32 = _user32()
+    if user32 is None:
+        return None
+    from ctypes import wintypes
+
+    lresult = ctypes.c_ssize_t
+    wndproc = ctypes.WINFUNCTYPE(lresult, wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                 wintypes.LPARAM)
+    user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+    user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+    user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT,
+                                       wintypes.WPARAM, wintypes.LPARAM]
+    user32.CallWindowProcW.restype = lresult
+    user32.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.IsZoomed.argtypes = [wintypes.HWND]
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    user32.GetAsyncKeyState.restype = ctypes.c_short
+    user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                    wintypes.LPARAM]
+    user32.SendMessageW.restype = lresult
+    return user32, wndproc
 
 
 def find_hwnd(title_prefix: str) -> int | None:
@@ -146,3 +215,192 @@ def cursor_pos() -> tuple[int, int] | None:
     if not user32.GetCursorPos(ctypes.byref(point)):
         return None
     return point.x, point.y
+
+
+# --- Cadre natif invisible -------------------------------------------------------------
+
+def install_native_frame(hwnd: int | None, zone, edge: int,
+                         min_size: tuple[int, int]) -> bool:
+    """Rend à la fenêtre sans bordure le comportement d'une fenêtre Windows normale.
+
+    La fenêtre retrouve un cadre natif (redimensionnable, agrandissable), mais sa zone
+    cliente le recouvre entièrement : rien de natif n'est dessiné. On indique ensuite à
+    Windows où se trouvent les bords et la barre de titre (`WM_NCHITTEST`), si bien qu'il
+    gère lui-même le redimensionnement par les quatre bords et les coins, le déplacement,
+    le double-clic, Aero Snap (glisser en haut de l'écran pour agrandir, glisser une
+    fenêtre agrandie pour la restaurer, glisser sur un côté) et les raccourcis Win + flèches.
+
+    `zone(x, y)` dit ce qu'il y a sous un point (coordonnées clientes) : "caption" (partie
+    libre de la barre de titre), "maximize" (bouton agrandir) ou None (contenu de
+    l'application). Elle est appelée par Windows et ne doit donc pas appeler Dear PyGui.
+
+    Le bouton agrandir est annoncé comme tel à Windows (`HTMAXBUTTON`), ce qui affiche le
+    menu Snap Layouts de Windows 11 à son survol. Dear PyGui ne reçoit alors plus la souris
+    sur ce bouton : son clic est géré ici, et son survol se lit avec `maximize_button_state`.
+    Renvoie False hors Windows : l'appelant garde alors sa gestion manuelle.
+    """
+    api = _frame_api()
+    if api is None or hwnd is None:
+        return False
+    if hwnd in _installed:
+        apply_frame_style(hwnd)
+        return True
+    user32, wndproc_type = api
+    from ctypes import wintypes
+
+    class NcCalcSizeParams(ctypes.Structure):
+        _fields_ = [("rgrc", wintypes.RECT * 3), ("lppos", ctypes.c_void_p)]
+
+    class StyleStruct(ctypes.Structure):
+        _fields_ = [("styleOld", wintypes.DWORD), ("styleNew", wintypes.DWORD)]
+
+    class MinMaxInfo(ctypes.Structure):
+        _fields_ = [("ptReserved", wintypes.POINT), ("ptMaxSize", wintypes.POINT),
+                    ("ptMaxPosition", wintypes.POINT), ("ptMinTrackSize", wintypes.POINT),
+                    ("ptMaxTrackSize", wintypes.POINT)]
+
+    previous = user32.GetWindowLongPtrW(hwnd, _GWLP_WNDPROC)
+    min_width, min_height = min_size
+
+    def default(h, msg, wparam, lparam):
+        return user32.CallWindowProcW(previous, h, msg, wparam, lparam)
+
+    def hit_test(h, lparam) -> int:
+        point = wintypes.POINT(ctypes.c_short(lparam & 0xFFFF).value,
+                               ctypes.c_short((lparam >> 16) & 0xFFFF).value)
+        user32.ScreenToClient(h, ctypes.byref(point))
+        rect = wintypes.RECT()
+        user32.GetClientRect(h, ctypes.byref(rect))
+        x, y = point.x, point.y
+        # Pas de bords en plein écran (cadre retiré) ni quand la fenêtre est agrandie.
+        resizable = user32.GetWindowLongPtrW(h, _GWL_STYLE) & _WS_THICKFRAME
+        if resizable and not user32.IsZoomed(h):
+            hit = _EDGE_HITS.get((x < edge, x >= rect.right - edge,
+                                  y < edge, y >= rect.bottom - edge))
+            if hit is not None:
+                return hit
+        return {"caption": _HTCAPTION, "maximize": _HTMAXBUTTON}.get(zone(x, y), _HTCLIENT)
+
+    def procedure(h, msg, wparam, lparam):
+        try:
+            if msg == _WM_NCCALCSIZE:
+                # Zone cliente = fenêtre entière : le cadre natif devient invisible.
+                if wparam and user32.IsZoomed(h):
+                    # Agrandie, Windows déborde de l'écran de l'épaisseur du cadre :
+                    # on ramène la zone cliente à la zone de travail (barre des tâches).
+                    area = work_area(h)
+                    if area is not None:
+                        x, y, width, height = area
+                        params = NcCalcSizeParams.from_address(lparam)
+                        params.rgrc[0] = wintypes.RECT(x, y, x + width, y + height)
+                return 0
+            if (msg == _WM_STYLECHANGING and wparam & 0xFFFFFFFF == _GWL_STYLE & 0xFFFFFFFF
+                    and h not in _frame_paused):
+                # GLFW (sous Dear PyGui) réécrit le style de sa fenêtre sans bordure en
+                # WS_POPUP, sans cadre redimensionnable : Windows ne proposerait plus aucun
+                # bord. On remet le cadre dans le nouveau style avant qu'il ne s'applique.
+                styles = StyleStruct.from_address(lparam)
+                styles.styleNew = (styles.styleNew & ~_WS_POPUP) | _FRAME_STYLE
+            if msg == _WM_NCHITTEST:
+                return hit_test(h, lparam)
+            if msg in (_WM_NCLBUTTONDOWN, _WM_NCLBUTTONDBLCLK) and wparam == _HTMAXBUTTON:
+                # Géré ici : Windows dessinerait sinon son ancien bouton par-dessus.
+                _max_pressed.add(h)
+                return 0
+            if msg == _WM_NCLBUTTONUP and wparam == _HTMAXBUTTON:
+                if h in _max_pressed:
+                    _max_pressed.discard(h)
+                    user32.ShowWindow(h, _SW_RESTORE if user32.IsZoomed(h) else _SW_MAXIMIZE)
+                return 0
+            if msg in (_WM_NCLBUTTONDOWN, _WM_NCLBUTTONUP, _WM_LBUTTONUP):
+                # Appui ou relâchement ailleurs : un clic commencé sur le bouton est annulé.
+                # Uniquement par messages : l'état physique du bouton de la souris change
+                # avant que le relâchement n'arrive ici, et annulerait les vrais clics.
+                _max_pressed.discard(h)
+            if msg == _WM_NCACTIVATE:
+                # -1 : Windows ne redessine pas la barre native en changeant de fenêtre.
+                return default(h, msg, wparam, -1)
+            if msg == _WM_GETMINMAXINFO:
+                result = default(h, msg, wparam, lparam)
+                info = MinMaxInfo.from_address(lparam)
+                info.ptMinTrackSize.x = max(info.ptMinTrackSize.x, min_width)
+                info.ptMinTrackSize.y = max(info.ptMinTrackSize.y, min_height)
+                return result
+        except Exception:
+            log.exception("Message fenêtre %#x non géré", msg)
+        return default(h, msg, wparam, lparam)
+
+    proc = wndproc_type(procedure)
+    _installed[hwnd] = proc
+    user32.SetWindowLongPtrW(hwnd, _GWLP_WNDPROC, ctypes.cast(proc, ctypes.c_void_p).value)
+    apply_frame_style(hwnd)
+    return True
+
+
+def keep_frame(hwnd: int | None, keep: bool) -> None:
+    """Impose (ou non, pendant le plein écran) le cadre natif à chaque changement de style."""
+    if hwnd is None:
+        return
+    if keep:
+        _frame_paused.discard(hwnd)
+    else:
+        _frame_paused.add(hwnd)
+
+
+def apply_frame_style(hwnd: int | None) -> None:
+    """(Ré)applique le style de cadre natif ; Dear PyGui le modifie en sortant du plein
+    écran."""
+    api = _frame_api()
+    if api is None or hwnd is None:
+        return
+    user32, _ = api
+    style = user32.GetWindowLongPtrW(hwnd, _GWL_STYLE)
+    user32.SetWindowLongPtrW(hwnd, _GWL_STYLE, (style & ~_WS_POPUP) | _FRAME_STYLE)
+    user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, _SWP_FRAMECHANGED | _SWP_NOMOVE
+                        | _SWP_NOSIZE | _SWP_NOZORDER | _SWP_NOACTIVATE)
+    try:
+        # Une ligne de cadre DWM dans la zone cliente garde l'ombre portée de la fenêtre.
+        class Margins(ctypes.Structure):
+            _fields_ = [("left", ctypes.c_int), ("right", ctypes.c_int),
+                        ("top", ctypes.c_int), ("bottom", ctypes.c_int)]
+
+        ctypes.WinDLL("dwmapi").DwmExtendFrameIntoClientArea(
+            ctypes.c_void_p(hwnd), ctypes.byref(Margins(0, 0, 1, 0)))
+    except OSError:
+        log.info("Ombre DWM indisponible")
+
+
+def maximize_button_state(hwnd: int | None) -> str | None:
+    """"pressed", "hover" ou None : état du bouton agrandir, que Dear PyGui ne voit plus."""
+    api = _frame_api()
+    if api is None or hwnd not in _installed:
+        return None
+    user32, _ = api
+    from ctypes import wintypes
+
+    point = wintypes.POINT()
+    if not user32.GetCursorPos(ctypes.byref(point)) or user32.WindowFromPoint(point) != hwnd:
+        return None
+    # Même test que Windows (bords prioritaires), par la procédure installée.
+    lparam = (point.y & 0xFFFF) << 16 | (point.x & 0xFFFF)
+    if user32.SendMessageW(hwnd, _WM_NCHITTEST, 0, lparam) != _HTMAXBUTTON:
+        return None
+    # L'état physique ne sert qu'à l'apparence : un clic relâché hors de la fenêtre ne
+    # laisse pas le bouton dessiné enfoncé.
+    held = user32.GetAsyncKeyState(_VK_LBUTTON) & 0x8000
+    return "pressed" if hwnd in _max_pressed and held else "hover"
+
+
+def is_zoomed(hwnd: int | None) -> bool:
+    """La fenêtre est-elle agrandie (au sens de Windows, y compris par Aero Snap) ?"""
+    api = _frame_api()
+    return bool(api and hwnd and api[0].IsZoomed(hwnd))
+
+
+def set_zoomed(hwnd: int | None, zoomed: bool) -> bool:
+    """Agrandit ou restaure comme le bouton natif. False hors Windows."""
+    api = _frame_api()
+    if api is None or hwnd is None:
+        return False
+    api[0].ShowWindow(hwnd, _SW_MAXIMIZE if zoomed else _SW_RESTORE)
+    return True

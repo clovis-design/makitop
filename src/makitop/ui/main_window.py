@@ -130,7 +130,11 @@ def set_fullscreen(on: bool) -> None:
     preview.set_fullscreen(on)
     title_bar.set_visible(not on)
     if dpg.is_viewport_ok():  # pas de viewport dans les tests
+        if on:
+            title_bar.enter_fullscreen()
         dpg.toggle_viewport_fullscreen()
+        if not on:
+            title_bar.leave_fullscreen()
         resize(dpg.get_viewport_client_width(), dpg.get_viewport_client_height())
 
 

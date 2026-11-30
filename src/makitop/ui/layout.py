@@ -10,6 +10,8 @@ MEDIA_RATIO = 0.25
 PROPERTIES_RATIO = 0.22
 TIMELINE_RATIO = 0.4
 MIN_PANEL = 50
+# Les filtres du panneau médias (Tous, Vidéo, Audio, Image, tri) tiennent sur une ligne.
+MIN_MEDIA_WIDTH = 375
 
 
 @dataclass(frozen=True)
@@ -36,7 +38,7 @@ def compute_layout(width: int, height: int) -> Layout:
     inner_w = max(width - 2 * SPACING, SIDEBAR_WIDTH + 3 * MIN_PANEL)
     inner_h = max(height - TITLE_BAR_HEIGHT - 3 * SPACING, 2 * MIN_PANEL)
 
-    media_w = max(int(inner_w * MEDIA_RATIO), MIN_PANEL)
+    media_w = max(int(inner_w * MEDIA_RATIO), MIN_MEDIA_WIDTH)
     right_w = max(inner_w - SIDEBAR_WIDTH - media_w - 2 * SPACING, 2 * MIN_PANEL)
     properties_w = max(int(inner_w * PROPERTIES_RATIO), MIN_PANEL)
     preview_w = max(right_w - properties_w - SPACING, MIN_PANEL)
