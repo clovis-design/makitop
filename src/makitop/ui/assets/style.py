@@ -4,27 +4,27 @@ from pathlib import Path
 
 # --- COULEURS ---
 COLORS = {
-    "bg_main": (17, 23, 65, 255),
-    "bg_panel": (11, 17, 41, 255),
+    "bg_main": (22, 30, 85, 255),
+    "bg_panel": (16, 25, 61, 255),
     "text_main": (220, 220, 225, 255),
-    "border": (45, 45, 50, 255),
-    "title_bar": (14, 20, 52, 255),  # entre bg_panel et bg_main
+    "border": (57, 57, 63, 255),
+    "title_bar": (19, 28, 72, 255),  # entre bg_panel et bg_main
     # Inspecteur (panneau Propriétés)
-    "section_header": (28, 36, 86, 255),
-    "section_hover": (38, 48, 108, 255),
-    "field_bg": (9, 13, 34, 255),
-    "field_hover": (22, 29, 66, 255),
+    "section_header": (34, 44, 105, 255),
+    "section_hover": (45, 56, 127, 255),
+    "field_bg": (14, 21, 54, 255),
+    "field_hover": (28, 37, 85, 255),
     "label_muted": (150, 155, 175, 255),
     "accent": (60, 120, 175, 255),
     "accent_active": (85, 145, 205, 255),
     "danger": (140, 42, 52, 255),
     "danger_hover": (170, 55, 65, 255),
     # Viewer (panneau Preview)
-    "viewer_bg": (6, 9, 22, 255),
+    "viewer_bg": (11, 17, 42, 255),
     "viewer_frame": (70, 78, 110, 255),
     "timecode": (235, 236, 242, 255),
     # Page d'accueil (cartes de projets)
-    "card_bg": (20, 27, 66, 255),
+    "card_bg": (26, 35, 86, 255),
     "card_hover": (85, 145, 205, 70),  # voile translucide au survol
     "badge_bg": (0, 0, 0, 180),
 }

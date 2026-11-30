@@ -83,7 +83,7 @@ def create() -> None:
     # 3. Thème pour l'infobulle (texte au survol / hover)
     with dpg.theme(tag="sidebar_tooltip_theme"):
         with dpg.theme_component(dpg.mvTooltip):
-            dpg.add_theme_color(dpg.mvThemeCol_PopupBg, (11, 17, 41, 230))
+            dpg.add_theme_color(dpg.mvThemeCol_PopupBg, (16, 25, 61, 230))
             dpg.add_theme_style(dpg.mvStyleVar_WindowBorderSize, 0)
             dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 8, 6)
 
