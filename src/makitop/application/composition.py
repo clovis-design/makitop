@@ -230,8 +230,10 @@ class CompositionEditor:
             timeline.transitions = tuple(t for t in timeline.transitions if t is not current)
             self._edited()
 
-    def update_clip(self, clip_id, *, position=None, animate_transform=True, **changes):
-        self.push_undo()
+    def update_clip(self, clip_id, *, position=None, animate_transform=True,
+                    push_undo: bool = True, **changes):
+        if push_undo:
+            self.push_undo()
         clips = self.project.timeline.clips
         index = next(i for i, c in enumerate(clips) if c.id == clip_id)
         clip = clips[index]

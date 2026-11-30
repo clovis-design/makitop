@@ -623,7 +623,10 @@ def tick() -> None:
                 _redraw_static_only()
         elif _drag_clip is not None and btn_down:
             raw_start = max(0.0, (local_x - _drag_offset_px) / _px_per_sec)
-            new_start, snap_x = _apply_snap(raw_start)
+            if abs(raw_start - _drag_start_time) * _px_per_sec < 3:
+                new_start, snap_x = _drag_start_time, None
+            else:
+                new_start, snap_x = _apply_snap(raw_start)
 
             # Déplacement vertical entre pistes
             target_row = min(_row_at(local_y), len(_tracks) - 1)
