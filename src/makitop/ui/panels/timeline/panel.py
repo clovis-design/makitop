@@ -779,7 +779,11 @@ def toggle_keyframes() -> None:
 # ── Taille ────────────────────────────────────────────────────────────────────
 
 def _content_height() -> int:
-    return _RULER_H + (sum(_row_height(i) for i in range(len(_tracks))) or _TRACK_H)
+    tracks_h = _RULER_H + (sum(_row_height(i) for i in range(len(_tracks))) or _TRACK_H)
+    if dpg.does_item_exist(_SCROLL_TAG):
+        visible_h = dpg.get_item_rect_size(_SCROLL_TAG)[1]
+        return max(tracks_h, visible_h)
+    return tracks_h
 
 
 def _expanded(row_idx):
@@ -840,8 +844,7 @@ def _content_width() -> int:
 
 
 def _on_resize() -> None:
-    if dpg.does_item_exist(_DRAWLIST_TAG):
-        dpg.configure_item(_DRAWLIST_TAG, width=_content_width(), height=_content_height())
+    _redraw()
 
 
 # ── Dessin ────────────────────────────────────────────────────────────────────

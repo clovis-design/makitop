@@ -160,13 +160,7 @@ class CompositionEditor:
         if clip_id != self.selected_id:
             self.selected_keyframe = None
         self.selected_id = clip_id
-        clip = self.selected
-        if clip is not None and not (
-            clip.timeline_start <= self.playback.current_time() < clip.timeline_end
-        ):
-            self.show_montage(clip.timeline_start)
-        else:
-            self.on_refresh()
+        self.on_refresh()
 
     @property
     def selected_transition(self):
