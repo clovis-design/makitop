@@ -82,6 +82,7 @@ _drag_clip: BaseClip | None = None
 _drag_offset_px: float = 0.0
 _drag_source_row: int | None = None
 _drag_start_time: float | None = None
+_drag_started: bool = False    # True dès que le seuil de déplacement est franchi
 _incompatible_drop_target: int | None = None
 _selected_clip: BaseClip | None = None
 _pending_fit_zoom: bool = False
@@ -102,6 +103,7 @@ _on_text_drop = None         # Callable[[str, float], None]
 def create() -> None:
     global _zoom_idx, _px_per_sec, _tracks, _playhead_sec
     global _dragging, _drag_clip, _drag_offset_px, _drag_source_row, _drag_start_time, _selected_clip
+    global _drag_started
     global _on_delete, _on_clip_moved, _on_track_reordered, _on_select, _on_zoom, _pending_fit_zoom
     global _show_keyframes, _selected_keyframe, _drag_keyframe, _transition_spans
     global _on_key_select, _on_key_move
@@ -118,6 +120,7 @@ def create() -> None:
     _drag_offset_px = 0.0
     _drag_source_row = None
     _drag_start_time = None
+    _drag_started = False
     _selected_clip = None
     _on_delete = None
     _on_clip_moved = None
@@ -492,7 +495,7 @@ def set_playhead(seconds: float) -> None:
 
 def tick() -> None:
     global _dragging, _drag_clip, _drag_offset_px, _drag_source_row, _drag_start_time, _selected_clip
-    global _drag_keyframe, _incompatible_drop_target
+    global _drag_keyframe, _incompatible_drop_target, _drag_started
     if _pending_fit_zoom:
         _apply_fit_zoom()
     if dpg.does_item_exist(_GHOST_LAYER):
@@ -565,6 +568,7 @@ def tick() -> None:
             _drag_clip = None
             _drag_start_time = None
             _drag_source_row = None
+            _drag_started = False
         _dragging = False
 
     if hovered or active:
@@ -589,14 +593,13 @@ def tick() -> None:
                 if _on_key_select:
                     _on_key_select(_selected_clip.id, key.property, key.time)
             elif clip is not None:
-                if _on_drag_start is not None:
-                    _on_drag_start()
                 _drag_clip = clip
                 _drag_start_time = clip.timeline_start
                 _drag_offset_px = local_x - clip.timeline_start * _px_per_sec
                 _drag_source_row = next(
                     (i for i, row in enumerate(_tracks) if clip in row), None
                 )
+                _drag_started = False
                 if _selected_clip is not clip:
                     _selected_clip = clip
                     _redraw_static_only()
@@ -626,6 +629,10 @@ def tick() -> None:
             if abs(raw_start - _drag_start_time) * _px_per_sec < 3:
                 new_start, snap_x = _drag_start_time, None
             else:
+                if not _drag_started:
+                    if _on_drag_start is not None:
+                        _on_drag_start()
+                    _drag_started = True
                 new_start, snap_x = _apply_snap(raw_start)
 
             # Déplacement vertical entre pistes

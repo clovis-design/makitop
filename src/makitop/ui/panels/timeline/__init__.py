@@ -148,12 +148,6 @@ def _bridge_delete(editor, clip) -> None:
     editor._edited()
 
 
-def _bridge_drag(editor, clip) -> None:
-    """Le clip a déjà été modifié en place (timeline_start mis à jour).
-    L'undo a été poussé par _bridge_drag_start au début du drag."""
-    editor._edited()
-
-
 def _bridge_media_drop(editor, media, start: float, target_row: int) -> None:
     """Crée un clip à la position de drop et insère la nouvelle piste à target_row."""
     from makitop.ui.panels.timeline.panel import move_track_to
@@ -184,13 +178,27 @@ def _bridge_text_drop(editor, kind: str, start: float, target_row: int) -> None:
         pass
 
 
+_drag_in_progress: bool = False
+
+
 def _bridge_drag_start(editor) -> None:
+    global _drag_in_progress
     editor.push_undo()
+    _drag_in_progress = True
+
+
+def _bridge_drag(editor, clip) -> None:
+    global _drag_in_progress
+    _drag_in_progress = False
+    editor._edited()
 
 
 def _bridge_reorder(editor) -> None:
     """Réordonnancement de pistes via ▲/▼ : met à jour track et l'ordre des clips."""
-    editor.push_undo()
+    global _drag_in_progress
+    if not _drag_in_progress:
+        editor.push_undo()
+    _drag_in_progress = False
     track_rows = get_track_rows()  # list[list[str]], haut → bas
     id_to_clip = {c.id: c for c in editor.project.timeline.clips}
     for track, row_ids in enumerate(reversed(track_rows)):
