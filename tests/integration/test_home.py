@@ -56,7 +56,9 @@ def test_logo_affiche_a_l_echelle(context, tmp_path, monkeypatch):
     home.create(on_new=lambda: None, on_open=lambda: None)
     assert not dpg.does_item_exist(home.TITLE_TAG)
     config = dpg.get_item_configuration(home.LOGO_TAG)
-    assert (config["width"], config["height"]) == (320, home._LOGO_HEIGHT)
+    # Hauteur fixe, proportions conservées (400 × 100 → 4 × la hauteur).
+    assert (config["width"], config["height"]) == (4 * home._LOGO_HEIGHT, home._LOGO_HEIGHT)
+    assert config["width"] <= home.SIDEBAR_WIDTH
 
 
 def test_titre_texte_si_logo_absent(context, tmp_path, monkeypatch):
@@ -89,6 +91,103 @@ def test_liste_des_projets_et_clic(context):
 
     home.set_projects(projects[:1], opened.append)  # la liste est remplacée, pas complétée
     assert len(_selectables()) == 1
+
+
+_PROJECTS = [
+    RecentProject(Path("C:/films/Vacances.makitop"), datetime(2026, 10, 7, 14, 30)),
+    RecentProject(Path("C:/films/Mariage.makitop"), datetime(2026, 9, 1, 8, 0)),
+    RecentProject(Path("C:/films/Marathon.makitop"), datetime(2026, 8, 1, 8, 0)),
+]
+
+
+def _labels():
+    return [dpg.get_item_label(r) for r in _selectables()]
+
+
+def test_recherche_filtre_par_nom(context):
+    home.create(on_new=lambda: None, on_open=lambda: None)
+    home.set_projects(_PROJECTS, lambda path: None)
+    dpg.set_value(home.SEARCH_TAG, "  MAR ")
+    dpg.get_item_callback(home.SEARCH_TAG)(home.SEARCH_TAG, None, None)
+    assert _labels() == ["Mariage", "Marathon"]
+
+    dpg.set_value(home.SEARCH_TAG, "zzz")
+    dpg.get_item_callback(home.SEARCH_TAG)(home.SEARCH_TAG, None, None)
+    assert _labels() == []
+    texts = [dpg.get_value(i) for i in dpg.get_item_children(home.LIST_TAG, 1)]
+    assert texts[0].startswith("Aucun projet ne correspond")
+
+
+def test_grille_et_liste_affichent_les_memes_projets(context):
+    home.create(on_new=lambda: None, on_open=lambda: None)
+    home.set_projects(_PROJECTS, lambda path: None)
+    in_grid = _labels()
+    _click(home.LIST_BUTTON)
+    assert _labels() == in_grid == ["Vacances", "Mariage", "Marathon"]
+    _click(home.GRID_BUTTON)
+    assert _labels() == in_grid
+
+
+def test_la_grille_s_adapte_a_la_largeur(context):
+    home.create(on_new=lambda: None, on_open=lambda: None)
+    home.set_projects(_PROJECTS, lambda path: None)
+
+    def rows():
+        return [c for c in dpg.get_item_children(home.LIST_TAG, 1)
+                if dpg.get_item_type(c) == "mvAppItemType::mvGroup"]
+
+    home.resize(home.SIDEBAR_WIDTH + 4 * (home.CARD_W + 40), 800)
+    assert len(rows()) == 1
+    home.resize(home.SIDEBAR_WIDTH + home.CARD_W + 80, 800)
+    assert len(rows()) == 3
+
+
+def test_retirer_un_projet_de_la_liste(context):
+    removed = []
+    home.create(on_new=lambda: None, on_open=lambda: None, on_remove=removed.append)
+    home.set_projects(_PROJECTS, lambda path: None)
+    _click(f"{home.REMOVE_ITEM}_1")
+    assert removed == [Path("C:/films/Mariage.makitop")]
+
+
+def test_bouton_creer_si_aucun_projet(context):
+    calls = []
+    home.create(on_new=lambda: calls.append("nouveau"), on_open=lambda: None)
+    _click(home.EMPTY_NEW_BUTTON)
+    assert calls == ["nouveau"]
+
+
+class _SyncExecutor:
+    def submit(self, fn, *args):
+        fn(*args)
+
+
+def test_vignette_calculee_en_arriere_plan(context, image_file, tmp_path):
+    from makitop.media.probe import probe
+    from makitop.model.project import Project
+    from makitop.model.timeline import ImageClip, Timeline
+    from makitop.storage.project_file import save
+    from makitop.ui import home_thumbnails
+
+    photo = probe(image_file)
+    path = tmp_path / "Film.makitop"
+    save(Project(media=[photo], timeline=Timeline(clips=[ImageClip(0, photo, 65)])), path)
+
+    home.create(on_new=lambda: None, on_open=lambda: None, executor=_SyncExecutor())
+    home.set_projects([RecentProject(path, datetime(2026, 10, 7))], lambda p: None)
+    assert home_thumbnails.get(path) is None  # calculée, mais pas encore prise en compte
+    home.tick()
+    thumbnail = home_thumbnails.get(path)
+    assert dpg.does_item_exist(thumbnail.texture)
+    assert (thumbnail.preview.duration, thumbnail.preview.canvas_format) == (65, "16:9")
+    assert home.format_duration(thumbnail.preview.duration) == "01:05"
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"), [(0, "00:00"), (59.6, "01:00"), (754, "12:34"), (3725, "1:02:05")]
+)
+def test_format_duree(seconds, expected):
+    assert home.format_duration(seconds) == expected
 
 
 @pytest.mark.parametrize(

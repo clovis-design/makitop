@@ -23,6 +23,10 @@ COLORS = {
     "viewer_bg": (6, 9, 22, 255),
     "viewer_frame": (70, 78, 110, 255),
     "timecode": (235, 236, 242, 255),
+    # Page d'accueil (cartes de projets)
+    "card_bg": (20, 27, 66, 255),
+    "card_hover": (85, 145, 205, 70),  # voile translucide au survol
+    "badge_bg": (0, 0, 0, 180),
 }
 
 # --- POLICES ---

@@ -112,7 +112,12 @@ def main() -> None:
             on_add_text=on_add_text,
             on_close=project_file.quit_app,
         )
-        home.create(on_new=project_file.new_project, on_open=project_file.open_dialog)
+        def remove_recent(path) -> None:
+            session.recent.remove(path)
+            _refresh_title_and_projects(session)
+
+        home.create(on_new=project_file.new_project, on_open=project_file.open_dialog,
+                    on_remove=remove_recent, executor=executor)
         import_media.create(on_files_selected=importer.import_files)
 
         _SEEK_STEP = 5.0
@@ -220,6 +225,8 @@ def main() -> None:
         while dpg.is_dearpygui_running():
             dpg.run_callbacks(dpg.get_callback_queue())
             title_bar.tick()
+            if screens.home_shown():
+                home.tick()
 
             current_time = playback_controller.current_time()
             editor.sync_playhead()

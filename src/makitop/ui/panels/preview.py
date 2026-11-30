@@ -284,7 +284,7 @@ def _transport_button(name, tag, tooltip, callback):
 
 def _header():
     with dpg.child_window(tag=HEADER, height=HEADER_H, border=False, no_scrollbar=True,
-                          always_use_window_padding=True):
+                          no_scroll_with_mouse=True, always_use_window_padding=True):
         with dpg.group(horizontal=True):
             dpg.add_spacer(width=4)
             dpg.add_combo(list(FORMATS), default_value="16:9", width=80,
@@ -309,7 +309,8 @@ def _header():
 
 
 def _viewer():
-    with dpg.child_window(tag=VIEWER, height=PREVIEW_HEIGHT, border=False, no_scrollbar=True):
+    with dpg.child_window(tag=VIEWER, height=PREVIEW_HEIGHT, border=False, no_scrollbar=True,
+                          no_scroll_with_mouse=True):
         dpg.add_spacer(height=VIEWER_MARGIN, tag=VIEWER_PAD_Y)
         with dpg.group(horizontal=True, horizontal_spacing=0):
             dpg.add_spacer(width=VIEWER_MARGIN, tag=VIEWER_PAD_X)
@@ -334,7 +335,7 @@ def _scrubber():
 
 def _transport():
     with dpg.child_window(tag=TRANSPORT, height=TRANSPORT_H, border=False, no_scrollbar=True,
-                          always_use_window_padding=True):
+                          no_scroll_with_mouse=True, always_use_window_padding=True):
         dpg.add_text("00:00:00:00", tag=TIME_TEXT_TAG, color=COLORS["timecode"],
                      pos=(BAR_PAD[0] + 2, TIMECODE_Y))
         if dpg.does_alias_exist("timecode_font"):
@@ -392,7 +393,9 @@ def create(playback=None, on_toggle_fullscreen=None):
     _size, _available = (PREVIEW_WIDTH, PREVIEW_HEIGHT), (PREVIEW_WIDTH, PREVIEW_HEIGHT)
     transport_icons.load_textures()
     _themes()
-    with dpg.child_window(tag=TAG, border=False, no_scrollbar=True):
+    # Aucun défilement possible : le contenu peut dépasser d'un ou deux pixels (arrondis des
+    # tailles), et no_scrollbar seul cache la barre sans empêcher la molette de défiler.
+    with dpg.child_window(tag=TAG, border=False, no_scrollbar=True, no_scroll_with_mouse=True):
         _header()
         _viewer()
         _scrubber()
