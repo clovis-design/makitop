@@ -169,7 +169,7 @@ def main() -> None:
         properties.bind(editor, composition_error)
         timeline_panel.bind(editor, composition_error)
         effects_panel.bind(apply_effect)
-        transitions_panel.bind(properties.apply_transition)
+        transitions_panel.bind(timeline_panel.apply_transition)
         editor.on_refresh = refresh_editor
         editor.show_montage(0)
         project_file.create(session)
@@ -245,7 +245,7 @@ def main() -> None:
                 text_presets.tick()
             export_dialog.tick()
             cue = (
-                preview.pointer_cue()
+                (timeline_panel.transition_pointer() or preview.pointer_cue())
                 if native_cursor and not editor_blocked and not screens.home_shown() else None
             )
             if native_cursor:

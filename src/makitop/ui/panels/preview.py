@@ -670,16 +670,22 @@ def _gesture_cue(mode, handle, bounds, rotation):
 def pointer_cue():
     can_seek = _duration() > 0
     if can_seek and _scrubbing:
-        return "seek", 0
+        return "pointer", 0
     if (_gesture is not None and _editor is not None
             and not _fullscreen):
         clip_id, original, bounds, _, mode, handle, _ = _gesture
         if _editor.selected_id == clip_id:
+            if handle == "move":
+                return "grabbing", 0
             return _gesture_cue(mode, handle, bounds, original.rotation)
     if dpg.is_mouse_button_down(dpg.mvMouseButton_Left):
         return None
     if can_seek and dpg.is_item_hovered(SCRUBBER):
-        return "seek", 0
+        return "pointer", 0
+    if any(dpg.is_item_hovered(tag) for tag in (
+        "transport_start", "transport_stop", PLAY_BUTTON, "transport_end", FULLSCREEN_BUTTON,
+    )):
+        return "pointer", 0
     if _editor is None or _fullscreen:
         return None
     if not dpg.is_item_hovered(CANVAS):
@@ -687,6 +693,8 @@ def pointer_cue():
     clip, handle = _target_at(_mouse())
     if clip is None:
         return None
+    if handle == "move":
+        return "grab", 0
     mode = "crop" if _crop_enabled(clip) else "resize"
     return _gesture_cue(mode, handle, _bounds(clip), _rotation(clip))
 

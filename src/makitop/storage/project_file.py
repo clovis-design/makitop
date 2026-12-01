@@ -1,10 +1,10 @@
 """Lecture et écriture des fichiers de projet `.makitop` (JSON).
 
-Format (version 12 ; lecture des anciens projets versions 1 à 11 conservée) :
+Format (version 14 ; lecture des anciens projets versions 1 à 13 conservée) :
 
     {
       "format": "makitop",
-      "version": 12,
+      "version": 14,
       "name": "Mon film",
       "canvas_format": "16:9",
       "fps": 30,
@@ -48,7 +48,7 @@ from makitop.model.transitions import Transition
 
 EXTENSION = ".makitop"
 FORMAT = "makitop"
-VERSION = 12
+VERSION = 14
 
 
 class ProjectFileError(Exception):

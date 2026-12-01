@@ -9,6 +9,7 @@ ICON_SIZE = 16
 NAMES = ("zoom_out", "zoom_in", "copy", "paste", "cut", "duplicate", "delete", "split",
          "undo", "redo", "keyframes")
 REGISTRY = "timeline_texture_registry"
+TRANSITION_FOG = "timeline_transition_fog"
 _STROKE = 0.09
 
 
@@ -104,3 +105,10 @@ def load_textures() -> None:
             dpg.add_static_texture(width=ICON_SIZE, height=ICON_SIZE,
                                    default_value=icon_rgba(name, ICON_SIZE, _mask),
                                    tag=texture_tag(name))
+        # Dégradé réutilisé sur les deux côtés, avec le bord le plus dense à la jonction.
+        width, height = 64, 32
+        x = np.linspace(0, 1, width)
+        edge = np.sin(np.linspace(0, np.pi, height)) ** 2
+        rgba = np.ones((height, width, 4), dtype=np.float32)
+        rgba[..., 3] = 0.62 * edge[:, None] * (0.25 + 0.75 * x**2)
+        dpg.add_static_texture(width, height, rgba.ravel(), tag=TRANSITION_FOG)

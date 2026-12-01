@@ -7,7 +7,8 @@ from makitop.ui.native_cursor import NativeCursor
 def test_native_cursor_is_set_reused_reset_and_freed():
     glfw = Mock()
     glfw.glfwGetCurrentContext.return_value = 10
-    glfw.glfwCreateCursor.side_effect = [11, 12]
+    glfw.glfwCreateCursor.return_value = 11
+    glfw.glfwCreateStandardCursor.return_value = 12
     flags = c_int(4)
     cursor = NativeCursor(glfw, flags)
 
@@ -20,7 +21,8 @@ def test_native_cursor_is_set_reused_reset_and_freed():
     assert flags.value == 12
     cursor.close()
 
-    assert glfw.glfwCreateCursor.call_count == 2
+    assert glfw.glfwCreateCursor.call_count == 1
+    glfw.glfwCreateStandardCursor.assert_called_once_with(0x36006)
     assert glfw.glfwSetCursor.call_args_list == [
         call(10, 11), call(10, 12), call(10, None),
     ]

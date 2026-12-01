@@ -57,7 +57,7 @@ def build():
                 for kind, _ in items:
                     dpg.add_static_texture(THUMB_W, THUMB_H, thumbnail(kind),
                                            tag=_texture_tag(kind))
-    dpg.add_text("Sélectionnez le clip d’arrivée dans la timeline, puis une transition.",
+    dpg.add_text("Sélectionnez le clip d’arrivée. Chaque clic ajoute une transition à la jonction.",
                  wrap=0, color=COLORS["label_muted"])
     dpg.add_combo([_ALL, *(title for title, _ in groups)], tag=FILTER,
                   default_value=_ALL, width=-1, callback=_filter, user_data=groups)

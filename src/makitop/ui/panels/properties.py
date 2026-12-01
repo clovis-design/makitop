@@ -19,8 +19,7 @@ from makitop.model.keyframes import GEOMETRY_PROPERTIES, INTERPOLATIONS, PROPERT
 from makitop.model.media import MediaKind
 from makitop.model.text import ALIGNMENTS, FONTS, MAX_TEXT_LENGTH
 from makitop.model.timeline import MAX_CLIP_SPEED, MIN_CLIP_SPEED, ImageClip, TextClip
-from makitop.model.transitions import CATALOG as TRANSITIONS
-from makitop.model.transitions import MAX_DURATION, MIN_DURATION
+from makitop.model.transitions import CATALOG as TRANSITION_NAMES
 from makitop.ui.assets.style import COLORS
 from makitop.ui.panels import inspector_icons
 
@@ -29,7 +28,6 @@ TABS = "clip_tabs"
 TAB_VIDEO = "clip_tab_video"
 TAB_AUDIO = "clip_tab_audio"
 TAB_EFFECTS = "clip_tab_effects"
-TAB_TRANSITION = "clip_tab_transition"
 TAB_KEYFRAMES = "clip_tab_keyframes"
 TAB_TEXT = "clip_tab_text"
 TEXT_CONTENT = "clip_text_content"
@@ -101,6 +99,15 @@ def create() -> None:
             dpg.bind_item_font("clip_subtitle", "small_text_font")
         with dpg.group(tag="clip_properties", show=False):
             dpg.add_spacer(height=2)
+            with dpg.group(tag="junction_properties", show=False):
+                dpg.add_text("", tag="junction_title", wrap=0)
+                with _rows():
+                    for label, tag in (("Sortant (s)", "junction_before"),
+                                       ("Entrant (s)", "junction_after")):
+                        with _row(label):
+                            dpg.add_input_float(tag=tag, width=-1, step=0, format="%.3f",
+                                                on_enter=True, callback=_edit_junction)
+                dpg.add_separator()
             with dpg.tab_bar(tag=TABS):
                 with dpg.tab(label="Vidéo", tag=TAB_VIDEO):
                     _video_tab()
@@ -108,8 +115,6 @@ def create() -> None:
                     _audio_tab()
                 with dpg.tab(label="Effets", tag=TAB_EFFECTS):
                     _effects_tab()
-                with dpg.tab(label="Transition", tag=TAB_TRANSITION, show=False):
-                    _transition_tab()
                 with dpg.tab(label="Texte", tag=TAB_TEXT, show=False):
                     _text_tab()
                 with dpg.tab(label="Images clés", tag=TAB_KEYFRAMES):
@@ -216,23 +221,6 @@ def _effects_tab() -> None:
     with dpg.group(tag="clip_effects"):
         dpg.add_text(_NO_EFFECT, tag="clip_effects_empty", wrap=0, color=COLORS["label_muted"])
         dpg.add_group(tag="clip_effects_list")
-
-
-def _transition_tab() -> None:
-    dpg.add_text("", tag="clip_transition_name", wrap=0)
-    dpg.add_text("", tag="clip_transition_info", wrap=0, color=COLORS["label_muted"])
-    with _rows(), _row("Durée (s)"):
-        dpg.add_input_float(tag="clip_transition_duration", width=-1, step=0, on_enter=True,
-                            format="%.2f", min_value=MIN_DURATION, max_value=MAX_DURATION,
-                            callback=lambda s, v: _action("set_transition_duration", v))
-    dpg.add_button(label="Retirer la transition", width=-1, tag="clip_transition_remove",
-                   callback=lambda: _action("remove_transition"))
-
-
-def apply_transition(kind):
-    _action("apply_transition", kind)
-    if _editor is not None and _editor.selected_transition is not None:
-        dpg.set_value(TABS, TAB_TRANSITION)
 
 
 def _text_tab() -> None:
@@ -448,6 +436,16 @@ def bind(editor, on_error):
     refresh()
 
 
+def _edit_junction():
+    _action("set_transition_sides", dpg.get_value("junction_before"),
+            dpg.get_value("junction_after"))
+
+
+def focus_junction():
+    dpg.set_y_scroll(TAG, 0)
+    dpg.focus_item("junction_before")
+
+
 def refresh():
     clip = _editor.selected if _editor else None
     dpg.configure_item("clip_properties", show=clip is not None)
@@ -455,7 +453,15 @@ def refresh():
     dpg.set_value("clip_name", clip.label if clip else _EMPTY)
     if clip is None:
         return
-    _refresh_transition()
+    transition = _editor.selected_transition
+    span = _editor.selected_transition_span() if transition else None
+    dpg.configure_item("junction_properties", show=span is not None)
+    if span is not None:
+        start, end = span.bounds_for(transition)
+        cut = clip.timeline_start
+        dpg.set_value("junction_title", f"Transition : {TRANSITION_NAMES[transition.kind]}")
+        dpg.set_value("junction_before", max(0, cut - start))
+        dpg.set_value("junction_after", max(0, end - cut))
     _refresh_animation_locks(clip)
     is_text = isinstance(clip, TextClip)
     for tab in (TAB_VIDEO, TAB_EFFECTS):
@@ -545,25 +551,6 @@ def _refresh_keyframes(clip):
             if dpg.does_alias_exist("keyframe_interpolation"):
                 label = next(k for k, v in INTERPOLATIONS.items() if v == selected.interpolation)
                 dpg.set_value("keyframe_interpolation", label)
-
-def _refresh_transition():
-    transition = _editor.selected_transition
-    dpg.configure_item(TAB_TRANSITION, show=transition is not None)
-    if transition is None:
-        if dpg.get_value(TABS) in (TAB_TRANSITION, dpg.get_alias_id(TAB_TRANSITION)):
-            dpg.set_value(TABS, TAB_VIDEO)
-        return
-    dpg.set_value("clip_transition_name", TRANSITIONS[transition.kind])
-    dpg.set_value("clip_transition_duration", transition.duration)
-    spans = _editor.project.timeline.transition_spans()
-    span = next((item for item in spans if item.transition == transition), None)
-    if span is None:
-        info = "Inactive : vérifiez la jonction des clips et les transitions voisines."
-    else:
-        info = f"Durée utilisée : {span.end - span.start:.2f} s · Depuis {span.outgoing.media.name}"
-    dpg.set_value("clip_transition_info", info)
-
-
 
 def _refresh_animation_locks(clip):
     animated = {key.property for key in clip.keyframes}

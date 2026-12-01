@@ -19,6 +19,9 @@ from makitop.ui.panels.timeline.panel import (
     bind_keyframes,
     bind_media_drop,
     bind_text_drop,
+    bind_transition_actions,
+    transition_pointer,
+    set_transition_controls,
     bind_seek,
     bind_select,
     bind_track_reordered,
@@ -45,11 +48,21 @@ __all__ = [
 
 _editor = None
 _last_project_id: int | None = None
+_on_error = None
+
+
+def apply_transition(kind):
+    try:
+        _editor.apply_transition(kind)
+    except ValueError as exc:
+        if _on_error:
+            _on_error(str(exc))
 
 
 def bind(editor, on_error=None) -> None:
-    global _editor
+    global _editor, _on_error
     _editor = editor
+    _on_error = on_error
     from makitop.ui.panels import media as media_panel
     bind_seek(editor.seek)
     bind_delete(lambda clip: _bridge_delete(editor, clip))
@@ -87,6 +100,8 @@ def bind(editor, on_error=None) -> None:
     bind_keyframes(
         lambda *args: key_action("select_keyframe", *args), move_key,
     )
+    from makitop.ui.panels.properties import focus_junction
+    bind_transition_actions(key_action, focus_junction)
 
 
 def refresh() -> None:
@@ -96,6 +111,7 @@ def refresh() -> None:
     project_id = id(_editor.project)
     is_new_project = project_id != _last_project_id
     model = _editor.project.timeline
+    set_transition_controls(_editor.clip_transitions, _editor.transition_index)
     set_clips(model.clips, _editor.selected_id, _editor.selected_keyframe,
               model.transition_spans())
     update_undo_redo_buttons(_editor.can_undo, _editor.can_redo)

@@ -89,6 +89,11 @@ class BaseClip(ABC):
     def volume_at(self, local_time):
         return value_at(self.keyframes, "volume", local_time, self.volume)
 
+    @property
+    def source_handles(self):
+        """Temps de montage disponible avant/après la coupe (illimité pour une image)."""
+        return math.inf, math.inf
+
 
 @dataclass
 class MediaClip(BaseClip):
@@ -118,6 +123,12 @@ class MediaClip(BaseClip):
     def source_time_at(self, position: float) -> float:
         """Instant du média correspondant à une position dans le montage."""
         return self.source_start + max(0.0, position - self.timeline_start) * self.speed
+
+    @property
+    def source_handles(self):
+        end = self.media.duration
+        return (self.source_start / self.speed,
+                math.inf if end is None else max(0, end - self.source_end) / self.speed)
 
     @property
     def label(self) -> str:
@@ -196,9 +207,10 @@ class Timeline:
                  if isinstance(c, (ImageClip, MediaClip)) and c.media.kind != MediaKind.AUDIO}
         if (not isinstance(self.transitions, tuple)
                 or any(not isinstance(t, Transition) or t.incoming_id not in clips
-                       or t.outgoing_id not in clips for t in self.transitions)
-                or len({t.incoming_id for t in self.transitions}) != len(self.transitions)
-                or len({t.outgoing_id for t in self.transitions}) != len(self.transitions)):
+                       or t.outgoing_id not in clips for t in self.transitions)):
+            raise ValueError("Transitions de montage invalides.")
+        pairs = {(t.outgoing_id, t.incoming_id) for t in self.transitions}
+        if len({a for a, _ in pairs}) != len(pairs) or len({b for _, b in pairs}) != len(pairs):
             raise ValueError("Transitions de montage invalides.")
 
     def transition_spans(self):
@@ -206,11 +218,15 @@ class Timeline:
             return []
         clips = {clip.id: clip for clip in self.clips}
         spans = []
+        groups = {}
         for transition in self.transitions:
-            outgoing = clips.get(transition.outgoing_id)
-            incoming = clips.get(transition.incoming_id)
+            pair = transition.outgoing_id, transition.incoming_id
+            groups.setdefault(pair, []).append(transition)
+        for (left, right), stack in groups.items():
+            outgoing = clips.get(left)
+            incoming = clips.get(right)
             if outgoing is not None and incoming is not None:
-                span = span_for(transition, outgoing, incoming, 1 / self.fps)
+                span = span_for(tuple(stack), outgoing, incoming, 1 / self.fps)
                 if span is not None:
                     spans.append(span)
         # Un même calque ne peut pas être fondu par deux transitions à la fois.

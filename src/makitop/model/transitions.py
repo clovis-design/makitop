@@ -55,6 +55,7 @@ class Transition:
     incoming_id: str
     kind: str
     duration: float = 0.8
+    before: float | None = None  # None : placement automatique des projets existants.
 
     def __post_init__(self):
         if (not isinstance(self.outgoing_id, str) or not isinstance(self.incoming_id, str)
@@ -66,32 +67,79 @@ class Transition:
         if (type(self.duration) not in (int, float)
                 or not MIN_DURATION <= self.duration <= MAX_DURATION):
             raise ValueError("La durée d’une transition doit être comprise entre 0,05 et 5 s.")
+        if self.before is not None and (type(self.before) not in (int, float)
+                                        or not 0 <= self.before <= self.duration):
+            raise ValueError("Durée avant la jonction invalide.")
 
 
 @dataclass(frozen=True)
 class TransitionSpan:
-    transition: Transition
+    transitions: tuple[Transition, ...]
     outgoing: "BaseClip"
     incoming: "BaseClip"
     start: float
     end: float
     suppress_until: float
+    auto_bounds: tuple[float, float] | None = None
 
     def progress(self, time):
         return (time - self.start) / (self.end - self.start)
 
+    def duration_for(self, transition):
+        a, b = self.bounds_for(transition)
+        return b - a
 
-def span_for(transition, outgoing, incoming, gap_tolerance=1e-8):
+    def bounds_for(self, transition):
+        if transition.before is None:
+            base, end = self.auto_bounds or (self.start, self.end)
+            start = max(base, end - transition.duration)
+        else:
+            start = self.incoming.timeline_start - transition.before
+            end = start + transition.duration
+        return max(self.start, min(self.end, start)), max(self.start, min(self.end, end))
+
+
+def span_for(transitions, outgoing, incoming, gap_tolerance=1e-8):
+    auto = tuple(t for t in transitions if t.before is None)
+    span = _automatic_span(auto or transitions, outgoing, incoming, gap_tolerance)
+    if span is None or len(auto) == len(transitions):
+        return span
+    cut = incoming.timeline_start
+    ranges = [(cut - t.before, cut + (t.duration - t.before))
+              for t in transitions if t.before is not None]
+    if auto:
+        ranges.append((span.start, span.end))
+    start = max(outgoing.timeline_start, min(a for a, _ in ranges))
+    end = min(incoming.timeline_end, max(b for _, b in ranges))
+    if end <= start:
+        return None
+    return TransitionSpan(transitions, outgoing, incoming, start, end,
+                          max(end, min(outgoing.timeline_end, incoming.timeline_end)),
+                          (span.start, span.end) if auto else None)
+
+
+def _automatic_span(transitions, outgoing, incoming, gap_tolerance):
     """Centrer sur une coupe franche, ou démarrer au début d'un chevauchement."""
+    duration = max(t.duration for t in transitions)
     cut = incoming.timeline_start
     gap = cut - outgoing.timeline_end
     if outgoing.timeline_start >= cut - 1e-8 or gap > gap_tolerance + 1e-8:
         return None
     overlap = min(outgoing.timeline_end, incoming.timeline_end) - cut
     if overlap > 1e-8:
-        end = cut + min(overlap, transition.duration)
-        return TransitionSpan(transition, outgoing, incoming, cut, end, cut + overlap)
-    half = min(transition.duration / 2, cut - outgoing.timeline_start, incoming.duration)
+        end = cut + min(overlap, duration)
+        return TransitionSpan(transitions, outgoing, incoming, cut, end, cut + overlap)
+    if abs(gap) <= 1e-8:
+        # Déporter le fondu vers le côté qui contient réellement des images,
+        # plutôt que de figer le premier/dernier photogramme d'un rush entier.
+        before = min(cut - outgoing.timeline_start, incoming.source_handles[0])
+        after = min(incoming.duration, outgoing.source_handles[1])
+        length = min(duration, before + after)
+        if length >= MIN_DURATION:
+            lead = max(length - after, min(length / 2, before))
+            end = cut + (length - lead)
+            return TransitionSpan(transitions, outgoing, incoming, cut - lead, end, end)
+    half = min(duration / 2, cut - outgoing.timeline_start, incoming.duration)
     if not math.isfinite(half) or half <= 1e-8 or half < gap:
         return None
-    return TransitionSpan(transition, outgoing, incoming, cut - half, cut + half, cut + half)
+    return TransitionSpan(transitions, outgoing, incoming, cut - half, cut + half, cut + half)
