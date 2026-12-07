@@ -4,7 +4,7 @@ import dearpygui.dearpygui as dpg
 
 from makitop.media.thumbnails import THUMB_H, THUMB_W
 from makitop.model.keyframes import PROPERTIES
-from makitop.model.timeline import BaseClip, TextClip
+from makitop.model.timeline import BaseClip, ImageClip, MediaClip, TextClip
 from makitop.ui.assets.style import COLORS
 from makitop.ui.panels.timeline import icons
 
@@ -82,6 +82,7 @@ _drag_clip: BaseClip | None = None
 _drag_offset_px: float = 0.0
 _drag_source_row: int | None = None
 _drag_start_time: float | None = None
+_drag_started: bool = False    # True dès que le seuil de déplacement est franchi
 _incompatible_drop_target: int | None = None
 _selected_clip: BaseClip | None = None
 _pending_fit_zoom: bool = False
@@ -91,7 +92,17 @@ _transition_spans = ()
 _drag_keyframe = None  # (propriété, temps initial, temps provisoire)
 _on_key_select = None
 _on_key_move = None
+_on_key_add = None
 _KEY_ROW_H = 22
+_RESIZE_HIT_PX = 8     # zone de détection du bord d'un clip (pixels)
+_MIN_CLIP_SEC = 0.1    # durée minimale d'un clip après resize
+_resize_clip: BaseClip | None = None
+_resize_edge: str | None = None      # "left" | "right"
+_resize_started: bool = False
+_resize_orig_start: float | None = None     # timeline_start original
+_resize_orig_data = None                    # source_end (Media) ou display_duration (Image/Text)
+_resize_orig_edge_time: float | None = None # position temporelle du bord avant le resize
+_on_resize_start = None  # Callable[[], None] — push undo une fois
 _KEY_COLOR = (105, 210, 245, 255)
 _get_dragging_media = None   # Callable[[], Media | None]
 _on_media_drop = None        # Callable[[Media, float, int], None]
@@ -102,6 +113,7 @@ _on_text_drop = None         # Callable[[str, float], None]
 def create() -> None:
     global _zoom_idx, _px_per_sec, _tracks, _playhead_sec
     global _dragging, _drag_clip, _drag_offset_px, _drag_source_row, _drag_start_time, _selected_clip
+    global _drag_started
     global _on_delete, _on_clip_moved, _on_track_reordered, _on_select, _on_zoom, _pending_fit_zoom
     global _show_keyframes, _selected_keyframe, _drag_keyframe, _transition_spans
     global _on_key_select, _on_key_move
@@ -118,6 +130,13 @@ def create() -> None:
     _drag_offset_px = 0.0
     _drag_source_row = None
     _drag_start_time = None
+    _drag_started = False
+    _resize_clip = None
+    _resize_edge = None
+    _resize_started = False
+    _resize_orig_start = None
+    _resize_orig_data = None
+    _resize_orig_edge_time = None
     _selected_clip = None
     _on_delete = None
     _on_clip_moved = None
@@ -137,7 +156,7 @@ def create() -> None:
             # ── Bloc 1 : Zoom ──────────────────────────────────────────────────
             _icon_button("zoom_out", "timeline_zoom_out", "Zoom arrière  [Ctrl+-]", _zoom_out)
             _icon_button("zoom_in", "timeline_zoom_in", "Zoom avant  [Ctrl++]", _zoom_in)
-            dpg.add_separator()
+            dpg.add_spacer(width=8)
             # ── Bloc 2 : Presse-papier & sélection ────────────────────────────
             _icon_button("copy", "timeline_copy_clip",
                          "Copier le clip sélectionné  [Ctrl+C]", _copy_selected, enabled=False)
@@ -151,21 +170,20 @@ def create() -> None:
             _icon_button("delete", "timeline_delete_clip",
                          "Supprimer le clip sélectionné  [Suppr]", delete_selected,
                          enabled=False)
-            dpg.add_separator()
+            dpg.add_spacer(width=8)
             # ── Bloc 3 : Outils timeline ───────────────────────────────────────
             _icon_button("split", "timeline_split_clip",
                          "Découper le clip à la position de lecture  [Ctrl+B]",
                          _split_at_playhead)
-            dpg.add_separator()
+            dpg.add_spacer(width=8)
             _icon_button("undo", "timeline_undo",
                          "Annuler la dernière action  [Ctrl+Z]", _do_undo, enabled=False)
             _icon_button("redo", "timeline_redo", "Rétablir  [Ctrl+Y]", _do_redo,
                          enabled=False)
-            dpg.add_separator()
+            dpg.add_spacer(width=8)
             # Interrupteur : fond accentué tant que les images clés sont affichées.
             _icon_button("keyframes", _KEYFRAMES_BUTTON,
                          "Afficher/masquer les images clés  [Ctrl+K]", toggle_keyframes)
-        dpg.add_separator()
 
         # ── Zone principale : labels (fixe) + timeline (scrollable) ───────────
         with dpg.group(horizontal=True, tag=_MAIN_GROUP_TAG):
@@ -342,6 +360,11 @@ def bind_clip_drag_start(fn) -> None:
     _on_drag_start = fn
 
 
+def bind_clip_resize_start(fn) -> None:
+    global _on_resize_start
+    _on_resize_start = fn
+
+
 _on_undo = None            # Callable[[], None]
 _on_redo = None            # Callable[[], None]
 
@@ -443,9 +466,9 @@ def bind_text_drop(fn) -> None:
     _on_text_drop = fn
 
 
-def bind_keyframes(on_select, on_move):
-    global _on_key_select, _on_key_move
-    _on_key_select, _on_key_move = on_select, on_move
+def bind_keyframes(on_select, on_move, on_add=None):
+    global _on_key_select, _on_key_move, _on_key_add
+    _on_key_select, _on_key_move, _on_key_add = on_select, on_move, on_add
 
 
 def _toggle_keyframes(sender, value):
@@ -453,6 +476,7 @@ def _toggle_keyframes(sender, value):
     _show_keyframes = bool(value)
     if dpg.does_item_exist(_KEYFRAMES_BUTTON):
         dpg.bind_item_theme(_KEYFRAMES_BUTTON, _TOGGLE_ON_THEME if _show_keyframes else 0)
+    _redraw()
     _redraw()
 
 
@@ -492,7 +516,8 @@ def set_playhead(seconds: float) -> None:
 
 def tick() -> None:
     global _dragging, _drag_clip, _drag_offset_px, _drag_source_row, _drag_start_time, _selected_clip
-    global _drag_keyframe, _incompatible_drop_target
+    global _drag_keyframe, _incompatible_drop_target, _drag_started
+    global _resize_clip, _resize_edge, _resize_started, _resize_orig_start, _resize_orig_data, _resize_orig_edge_time
     if _pending_fit_zoom:
         _apply_fit_zoom()
     if dpg.does_item_exist(_GHOST_LAYER):
@@ -516,7 +541,8 @@ def tick() -> None:
         dpg.set_y_scroll(_HEADERS_TAG, scroll_y)
 
     hovered = dpg.is_item_hovered(_DRAWLIST_TAG)
-    active = _dragging or _drag_clip is not None or _drag_keyframe is not None
+    active = (_dragging or _drag_clip is not None or _drag_keyframe is not None
+              or _resize_clip is not None)
 
     # Relâchement du bouton
     if not btn_down:
@@ -565,6 +591,18 @@ def tick() -> None:
             _drag_clip = None
             _drag_start_time = None
             _drag_source_row = None
+            _drag_started = False
+        if _resize_clip is not None:
+            if _resize_started and _on_clip_moved is not None:
+                _on_clip_moved(_resize_clip)
+            elif _resize_started:
+                _redraw_static_only()
+            _resize_clip = None
+            _resize_edge = None
+            _resize_started = False
+            _resize_orig_start = None
+            _resize_orig_data = None
+            _resize_orig_edge_time = None
         _dragging = False
 
     if hovered or active:
@@ -588,20 +626,39 @@ def tick() -> None:
                 _drag_keyframe = (key.property, key.time, key.time)
                 if _on_key_select:
                     _on_key_select(_selected_clip.id, key.property, key.time)
+            elif (resize_hit := _resize_edge_at(local_x, local_y)):
+                _resize_clip, _resize_edge = resize_hit
+                _resize_started = False
+                _resize_orig_start = _resize_clip.timeline_start
+                if isinstance(_resize_clip, MediaClip):
+                    _resize_orig_data = (_resize_clip.source_start, _resize_clip.source_end)
+                else:
+                    _resize_orig_data = _resize_clip.display_duration
+                _resize_orig_edge_time = (
+                    _resize_clip.timeline_end if _resize_edge == "right"
+                    else _resize_clip.timeline_start
+                )
+                if _selected_clip is not _resize_clip:
+                    _selected_clip = _resize_clip
+                    _redraw_static_only()
+                    if _on_select is not None:
+                        _on_select(_resize_clip)
             elif clip is not None:
-                if _on_drag_start is not None:
-                    _on_drag_start()
                 _drag_clip = clip
                 _drag_start_time = clip.timeline_start
                 _drag_offset_px = local_x - clip.timeline_start * _px_per_sec
                 _drag_source_row = next(
                     (i for i, row in enumerate(_tracks) if clip in row), None
                 )
+                _drag_started = False
                 if _selected_clip is not clip:
                     _selected_clip = clip
                     _redraw_static_only()
                     if _on_select is not None:
                         _on_select(clip)
+            elif (kf_hit := _in_keyframe_area(local_x, local_y)):
+                if _on_key_add is not None:
+                    _on_key_add(kf_hit[0], kf_hit[1])
             else:
                 # Clic sur zone vide : désélectionner + seek
                 if _selected_clip is not None:
@@ -610,6 +667,52 @@ def tick() -> None:
                     if _on_select is not None:
                         _on_select(None)
                 _dragging = True
+
+        # Resize d'un clip
+        if _resize_clip is not None and btn_down:
+            raw_time = local_x / _px_per_sec
+            if not _resize_started and abs(raw_time - _resize_orig_edge_time) * _px_per_sec >= 3:
+                _resize_started = True
+                if _on_resize_start is not None:
+                    _on_resize_start()
+            if _resize_started:
+                if _resize_edge == "right":
+                    snapped_end, _ = _snap_time(raw_time, _resize_clip)
+                    new_end = max(_resize_clip.timeline_start + _MIN_CLIP_SEC, snapped_end)
+                    if isinstance(_resize_clip, MediaClip):
+                        new_src_end = (_resize_clip.source_start
+                                       + (new_end - _resize_clip.timeline_start)
+                                       * _resize_clip.speed)
+                        if _resize_clip.media.duration is not None:
+                            new_src_end = min(_resize_clip.media.duration, new_src_end)
+                        new_src_end = max(
+                            _resize_clip.source_start + _MIN_CLIP_SEC * _resize_clip.speed,
+                            new_src_end,
+                        )
+                        _resize_clip.source_end = new_src_end
+                    else:
+                        _resize_clip.display_duration = max(
+                            _MIN_CLIP_SEC, new_end - _resize_clip.timeline_start
+                        )
+                else:  # "left"
+                    snapped_start, _ = _snap_time(raw_time, _resize_clip)
+                    if isinstance(_resize_clip, MediaClip):
+                        orig_src_start, orig_src_end = _resize_orig_data
+                        delta = snapped_start - _resize_orig_start
+                        new_src_start = max(
+                            0.0,
+                            min(orig_src_end - _MIN_CLIP_SEC * _resize_clip.speed,
+                                orig_src_start + delta * _resize_clip.speed),
+                        )
+                        actual_delta = (new_src_start - orig_src_start) / _resize_clip.speed
+                        _resize_clip.timeline_start = max(0.0, _resize_orig_start + actual_delta)
+                        _resize_clip.source_start = new_src_start
+                    else:
+                        orig_end = _resize_orig_start + _resize_orig_data
+                        new_start = max(0.0, min(orig_end - _MIN_CLIP_SEC, snapped_start))
+                        _resize_clip.timeline_start = new_start
+                        _resize_clip.display_duration = orig_end - new_start
+                _redraw_static_only()
 
         # Drag d'un clip
         if _drag_keyframe is not None and btn_down and _selected_clip is not None:
@@ -623,7 +726,14 @@ def tick() -> None:
                 _redraw_static_only()
         elif _drag_clip is not None and btn_down:
             raw_start = max(0.0, (local_x - _drag_offset_px) / _px_per_sec)
-            new_start, snap_x = _apply_snap(raw_start)
+            if abs(raw_start - _drag_start_time) * _px_per_sec < 3:
+                new_start, snap_x = _drag_start_time, None
+            else:
+                if not _drag_started:
+                    if _on_drag_start is not None:
+                        _on_drag_start()
+                    _drag_started = True
+                new_start, snap_x = _apply_snap(raw_start)
 
             # Déplacement vertical entre pistes
             target_row = min(_row_at(local_y), len(_tracks) - 1)
@@ -685,13 +795,25 @@ def tick() -> None:
 
         # Curseur hover
         dpg.delete_item(_CURSOR_LAYER, children_only=True)
-        if hovered and _drag_clip is None and not _external_drag and local_x >= 0:
-            dpg.draw_line(
-                (local_x, 0), (local_x, _content_height()),
-                color=_COLOR_CURSOR,
-                thickness=1,
-                parent=_CURSOR_LAYER,
-            )
+        if hovered and _drag_clip is None and _resize_clip is None and not _external_drag and local_x >= 0:
+            edge_hit = _resize_edge_at(local_x, local_y)
+            if edge_hit:
+                edge_clip, edge_side = edge_hit
+                edge_x = (edge_clip.timeline_end if edge_side == "right"
+                          else edge_clip.timeline_start) * _px_per_sec
+                row_idx = next((i for i, row in enumerate(_tracks) if edge_clip in row), None)
+                if row_idx is not None:
+                    ey = _row_top(row_idx) + 4
+                    dpg.draw_line((edge_x, ey), (edge_x, ey + _TRACK_H - 8),
+                                  color=(255, 220, 80, 220), thickness=2,
+                                  parent=_CURSOR_LAYER)
+            else:
+                dpg.draw_line(
+                    (local_x, 0), (local_x, _content_height()),
+                    color=_COLOR_CURSOR,
+                    thickness=1,
+                    parent=_CURSOR_LAYER,
+                )
     else:
         dpg.delete_item(_CURSOR_LAYER, children_only=True)
 
@@ -779,13 +901,39 @@ def toggle_keyframes() -> None:
 # ── Taille ────────────────────────────────────────────────────────────────────
 
 def _content_height() -> int:
-    return _RULER_H + (sum(_row_height(i) for i in range(len(_tracks))) or _TRACK_H)
+    tracks_h = _RULER_H + (sum(_row_height(i) for i in range(len(_tracks))) or _TRACK_H)
+    if dpg.does_item_exist(_SCROLL_TAG):
+        visible_h = dpg.get_item_rect_size(_SCROLL_TAG)[1]
+        return max(tracks_h, visible_h)
+    return tracks_h
 
 
 def _expanded(row_idx):
     return (_show_keyframes and _selected_clip is not None
-            and (not isinstance(_selected_clip, TextClip) or bool(_selected_clip.keyframes))
             and any(c.id == _selected_clip.id for c in _tracks[row_idx]))
+
+
+def _in_keyframe_area(x: float, y: float):
+    """Renvoie (property, time) si le clic est dans la zone keyframe du clip sélectionné, sinon False."""
+    if _selected_clip is None:
+        return False
+    clip = _selected_clip
+    for row_idx in range(len(_tracks)):
+        if not _expanded(row_idx):
+            continue
+        kf_top = _row_top(row_idx) + _TRACK_H
+        kf_bottom = _row_top(row_idx) + _row_height(row_idx)
+        if kf_top <= y <= kf_bottom:
+            left = clip.timeline_start * _px_per_sec
+            right = clip.timeline_end * _px_per_sec
+            if left <= x <= right:
+                content_top = kf_top + 10
+                prop_idx = max(0, min(len(clip.keyframe_properties) - 1,
+                                      int((y - content_top) / _KEY_ROW_H)))
+                prop = clip.keyframe_properties[prop_idx]
+                time = max(0.0, min(clip.duration, x / _px_per_sec - clip.timeline_start))
+                return prop, time
+    return False
 
 
 def _row_height(row_idx):
@@ -825,6 +973,66 @@ def _key_positions():
             yield key, x, y
 
 
+def _resize_edge_at(x: float, y: float):
+    """Renvoie (clip, 'left'|'right') si le clic est sur un bord redimensionnable, sinon None."""
+    clip_h = _TRACK_H - 8
+    for row_idx, row in enumerate(_tracks):
+        clip_y = _row_top(row_idx) + 4
+        if not (clip_y <= y <= clip_y + clip_h):
+            continue
+        for clip in row:
+            left_x = clip.timeline_start * _px_per_sec
+            right_x = clip.timeline_end * _px_per_sec
+            if abs(x - left_x) <= _RESIZE_HIT_PX:
+                return clip, "left"
+            if abs(x - right_x) <= _RESIZE_HIT_PX:
+                return clip, "right"
+    return None
+
+
+def _snap_time(t: float, exclude_clip=None) -> tuple[float, float | None]:
+    """Snap magnétique d'un seul point temporel. Alt désactive le snap."""
+    if dpg.is_key_down(dpg.mvKey_ModAlt):
+        return max(0.0, t), None
+    threshold = _SNAP_THRESHOLD_PX / _px_per_sec
+    best_delta = threshold
+    snapped = t
+    snap_t: float | None = None
+    pts = [_playhead_sec]
+    for clip in _all_clips():
+        if clip is exclude_clip:
+            continue
+        pts.append(clip.timeline_start)
+        pts.append(clip.timeline_end)
+    for pt in pts:
+        d = abs(t - pt)
+        if d < best_delta:
+            best_delta = d
+            snapped = pt
+            snap_t = pt
+    if snap_t is not None:
+        return max(0.0, snapped), snap_t * _px_per_sec
+    return max(0.0, t), None
+
+
+def pointer_cue():
+    """Renvoie un cue de curseur resize si l'on survole/redimensionne un bord de clip."""
+    if _resize_clip is not None:
+        return "resize", 0
+    if not dpg.does_item_exist(_DRAWLIST_TAG):
+        return None
+    if not dpg.is_item_hovered(_DRAWLIST_TAG) or _drag_clip is not None or _dragging:
+        return None
+    mx, my = dpg.get_mouse_pos(local=False)
+    dl_state = dpg.get_item_state(_DRAWLIST_TAG)
+    if "rect_min" not in dl_state:
+        return None
+    dl_min = dl_state["rect_min"]
+    if _resize_edge_at(mx - dl_min[0], my - dl_min[1]):
+        return "resize", 0
+    return None
+
+
 def _keyframe_at(x, y):
     return next((key for key, kx, ky in _key_positions()
                  if abs(x - kx) + abs(y - ky) <= 10), None)
@@ -840,8 +1048,7 @@ def _content_width() -> int:
 
 
 def _on_resize() -> None:
-    if dpg.does_item_exist(_DRAWLIST_TAG):
-        dpg.configure_item(_DRAWLIST_TAG, width=_content_width(), height=_content_height())
+    _redraw()
 
 
 # ── Dessin ────────────────────────────────────────────────────────────────────
@@ -1309,17 +1516,6 @@ def _draw_keyframes():
         dpg.draw_quad((x, y - 6), (x + 6, y), (x, y + 6), (x - 6, y),
                       fill=color, color=(245, 245, 255, 255), parent=_STATIC_LAYER,
                       tag=f"keyframe_{clip.id}_{key.property}_{key.time}")
-
-        if getattr(clip, "effects", ()) and w >= 24:
-            # Badge « fx » : le clip porte au moins un effet.
-            bx = x + w - 22
-            dpg.draw_rectangle(
-                (bx, clip_y + 3), (bx + 19, clip_y + 16),
-                fill=_COLOR_FX_BADGE, color=(0, 0, 0, 0), rounding=3,
-                parent=_STATIC_LAYER,
-            )
-            dpg.draw_text((bx + 4, clip_y + 3), "fx", color=_COLOR_CLIP_TEXT, size=12,
-                          parent=_STATIC_LAYER)
 
 
 def _draw_playhead() -> None:

@@ -71,6 +71,8 @@ _on_error = None
 # (clip, suite des effets) affichée : la liste n'est reconstruite que si elle change,
 # pour ne pas interrompre le glissement d'un curseur.
 _shown_effects = None
+# True dès le premier changement dans la session d'édition, pour ne pousser l'undo qu'une fois.
+_text_editing: bool = False
 # Sections repliées (clé de section), conservées tant que l'application tourne.
 _collapsed: set[str] = set()
 
@@ -449,7 +451,9 @@ def bind(editor, on_error):
 
 
 def refresh():
+    global _text_editing
     clip = _editor.selected if _editor else None
+    _text_editing = False
     dpg.configure_item("clip_properties", show=clip is not None)
     dpg.configure_item("clip_subtitle", show=clip is not None)
     dpg.set_value("clip_name", clip.label if clip else _EMPTY)
@@ -711,13 +715,18 @@ def _refresh_text(clip: TextClip) -> None:
 
 
 def _text_changed(sender, value):
+    global _text_editing
     clip = _selected()
     if isinstance(clip, TextClip):
         content = value[:MAX_TEXT_LENGTH]
         if content != value:
             dpg.set_value(sender, content)
         if content != clip.content:
-            _update(content=content)
+            if not _text_editing:
+                if _editor is not None:
+                    _editor.push_undo()
+                _text_editing = True
+            _action("update_clip", _editor.selected_id, content=content, push_undo=False)
 
 
 def _text_color_changed(sender):
@@ -739,42 +748,6 @@ def _refresh_geometry(t) -> None:
     dpg.set_value("clip_rotation", t.rotation)
     dpg.set_value("clip_flip_horizontal", t.flip_horizontal)
     dpg.set_value("clip_flip_vertical", t.flip_vertical)
-    for side, _ in _CROP_SIDES:
-        dpg.set_value(f"clip_crop_{side}", getattr(t, f"crop_{side}") * 100)
-
-
-def _subtitle(clip) -> str:
-    media = clip.media
-    parts = [_KINDS.get(media.kind, "Média")]
-    if media.width and media.height:
-        parts.append(f"{media.width}×{media.height}")
-    parts.append(f"{clip.duration:.1f} s")
-    return "  ·  ".join(parts)
-
-
-def _refresh_geometry(t) -> None:
-    cx, cy = center_offset(t)
-    dpg.set_value("clip_zoom", t.width * 100)
-    dpg.set_value("clip_pos_x", cx * 100)
-    dpg.set_value("clip_pos_y", cy * 100)
-    for side, _ in _CROP_SIDES:
-        dpg.set_value(f"clip_crop_{side}", getattr(t, f"crop_{side}") * 100)
-
-
-def _subtitle(clip) -> str:
-    media = clip.media
-    parts = [_KINDS.get(media.kind, "Média")]
-    if media.width and media.height:
-        parts.append(f"{media.width}×{media.height}")
-    parts.append(f"{clip.duration:.1f} s")
-    return "  ·  ".join(parts)
-
-
-def _refresh_geometry(t) -> None:
-    cx, cy = center_offset(t)
-    dpg.set_value("clip_zoom", t.width * 100)
-    dpg.set_value("clip_pos_x", cx * 100)
-    dpg.set_value("clip_pos_y", cy * 100)
     for side, _ in _CROP_SIDES:
         dpg.set_value(f"clip_crop_{side}", getattr(t, f"crop_{side}") * 100)
 
