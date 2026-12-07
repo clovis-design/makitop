@@ -22,10 +22,12 @@ from makitop.ui import home_thumbnails
 from makitop.ui.assets.style import COLORS, FONT_INTER, LOGO_TITLE
 from makitop.ui.layout import TITLE_BAR_HEIGHT
 from makitop.ui.panels import transport_icons
+from makitop.ui.scale import px, pxf
 
 log = logging.getLogger(__name__)
 
 TAG = "home_window"
+BODY_TAG = "home_body"
 SIDEBAR_TAG = "home_sidebar"
 MAIN_TAG = "home_main"
 SCROLL_TAG = "home_projects_area"
@@ -45,19 +47,20 @@ REMOVE_ITEM = "home_remove_project"  # suivi de « _<rang du projet affiché> »
 
 GRID, LIST = "grid", "list"
 
-SIDEBAR_WIDTH = 240
-_SIDEBAR_PADDING = 16
-_MAIN_PADDING = (28, 22)
-_SCROLLBAR = 14
-CARD_W, CARD_H = 224, 126  # vignette 16:9
-_CARD_INFO_H = 64
-_CARD_GAP = 18
-_LIST_THUMB = (64, 36)
-_SEARCH_WIDTH = 260
-_TOGGLE_ICON = 16
+# Dimensions en pixels réels, mises à l'échelle de l'écran (voir ui/scale.py).
+SIDEBAR_WIDTH = px(240)
+_SIDEBAR_PADDING = px(16)
+_MAIN_PADDING = (px(28), px(22))
+_SCROLLBAR = px(14)
+CARD_W, CARD_H = px(224), px(126)  # vignette 16:9
+_CARD_INFO_H = px(64)
+_CARD_GAP = px(18)
+_LIST_THUMB = (px(64), px(36))
+_SEARCH_WIDTH = px(260)
+_TOGGLE_ICON = px(16)
 
 _MUTED = COLORS["label_muted"]
-_LOGO_HEIGHT = 44
+_LOGO_HEIGHT = px(44)
 _LOGO_MAX_WIDTH = SIDEBAR_WIDTH - 2 * _SIDEBAR_PADDING
 _TITLE_FONT_SIZE = 32
 _HEADING_FONT_SIZE = 22
@@ -117,12 +120,13 @@ def create(
     with (
         dpg.window(tag=TAG, show=False, no_title_bar=True, no_move=True, no_resize=True,
                    no_scrollbar=True, no_scroll_with_mouse=True),
-        dpg.group(horizontal=True, horizontal_spacing=0, pos=(0, TITLE_BAR_HEIGHT)),
+        dpg.group(tag=BODY_TAG, horizontal=True, horizontal_spacing=0,
+                  pos=(0, TITLE_BAR_HEIGHT)),
     ):
-        with dpg.child_window(tag=SIDEBAR_TAG, width=SIDEBAR_WIDTH, height=600,
+        with dpg.child_window(tag=SIDEBAR_TAG, width=SIDEBAR_WIDTH, height=px(600),
                               border=False, no_scrollbar=True, always_use_window_padding=True):
             _create_sidebar(on_new, on_open)
-        with dpg.child_window(tag=MAIN_TAG, width=800, height=600, border=False,
+        with dpg.child_window(tag=MAIN_TAG, width=px(800), height=px(600), border=False,
                               no_scrollbar=True, always_use_window_padding=True):
             _create_header()
             with dpg.child_window(tag=SCROLL_TAG, width=-1, height=-1, border=False):
@@ -134,21 +138,21 @@ def create(
 
 
 def _create_sidebar(on_new, on_open) -> None:
-    dpg.add_spacer(height=18)
+    dpg.add_spacer(height=px(18))
     _add_logo()
     dpg.add_text("Logiciel de montage vidéo", color=_MUTED)
-    dpg.add_spacer(height=22)
-    dpg.add_button(tag=NEW_BUTTON, label="+   Nouveau projet", width=-1, height=42,
+    dpg.add_spacer(height=px(22))
+    dpg.add_button(tag=NEW_BUTTON, label="+   Nouveau projet", width=-1, height=px(42),
                    callback=lambda *_: on_new())
     dpg.bind_item_theme(NEW_BUTTON, _PRIMARY_THEME)
-    dpg.add_spacer(height=2)
-    dpg.add_button(tag=OPEN_BUTTON, label="Ouvrir un projet...", width=-1, height=38,
+    dpg.add_spacer(height=px(2))
+    dpg.add_button(tag=OPEN_BUTTON, label="Ouvrir un projet...", width=-1, height=px(38),
                    callback=lambda *_: on_open())
-    dpg.add_spacer(height=18)
+    dpg.add_spacer(height=px(18))
     dpg.add_separator()
-    dpg.add_spacer(height=10)
+    dpg.add_spacer(height=px(10))
     dpg.add_text("BIBLIOTHÈQUE", color=_MUTED)
-    nav = dpg.add_selectable(label="   Projets récents", default_value=True, height=30,
+    nav = dpg.add_selectable(label="   Projets récents", default_value=True, height=px(30),
                              callback=lambda sender, *_: dpg.set_value(sender, True))
     dpg.bind_item_theme(nav, _NAV_THEME)
 
@@ -158,12 +162,13 @@ def _create_header() -> None:
                    borders_innerV=False, borders_outerV=False, pad_outerX=False):
         dpg.add_table_column(width_stretch=True)
         dpg.add_table_column(width_fixed=True,
-                             init_width_or_weight=_SEARCH_WIDTH + 2 * (_TOGGLE_ICON + 20) + 16)
+                             init_width_or_weight=(_SEARCH_WIDTH + 2 * (_TOGGLE_ICON + px(20))
+                                                   + px(16)))
         with dpg.table_row():
             with dpg.group(horizontal=True):
                 dpg.add_text("Projets récents", tag=HEADING_TAG)
                 dpg.add_text("", tag=COUNT_TAG, color=_MUTED)
-            with dpg.group(horizontal=True, horizontal_spacing=6):
+            with dpg.group(horizontal=True, horizontal_spacing=px(6)):
                 dpg.add_input_text(tag=SEARCH_TAG, hint="Rechercher un projet",
                                    width=_SEARCH_WIDTH, callback=lambda *_: _render())
                 dpg.add_image_button(transport_icons.texture_tag("home_grid"), tag=GRID_BUTTON,
@@ -178,7 +183,7 @@ def _create_header() -> None:
                     dpg.add_text("Affichage en liste")
     if dpg.does_item_exist(_HEADING_FONT):
         dpg.bind_item_font(HEADING_TAG, _HEADING_FONT)
-    dpg.add_spacer(height=10)
+    dpg.add_spacer(height=px(10))
 
 
 # --- Liste des projets -----------------------------------------------------------------
@@ -233,12 +238,13 @@ def _render() -> None:
 
 def _empty(message: str, with_button: bool = False) -> None:
     width, height = _area()
-    y = max(24, height // 2 - 70)
+    y = max(px(24), height // 2 - px(70))
     dpg.add_text(message, parent=LIST_TAG, color=_MUTED,
                  pos=(max(0, (width - _text_width(message)) // 2), y))
     if with_button:
         dpg.add_button(tag=EMPTY_NEW_BUTTON, label="+   Créer un projet", parent=LIST_TAG,
-                       width=200, height=40, pos=(max(0, (width - 200) // 2), y + 40),
+                       width=px(200), height=px(40),
+                       pos=(max(0, (width - px(200)) // 2), y + px(40)),
                        callback=lambda *_: _on_new())
         dpg.bind_item_theme(EMPTY_NEW_BUTTON, _PRIMARY_THEME)
 
@@ -249,7 +255,7 @@ def _render_grid(shown: list[RecentProject]) -> None:
         with dpg.group(horizontal=True, horizontal_spacing=_CARD_GAP, parent=LIST_TAG):
             for rank, project in enumerate(shown[start:start + columns], start):
                 _card(project, rank)
-        dpg.add_spacer(height=_CARD_GAP - 8, parent=LIST_TAG)
+        dpg.add_spacer(height=_CARD_GAP - px(8), parent=LIST_TAG)
 
 
 def _card(project: RecentProject, rank: int) -> None:
@@ -264,11 +270,13 @@ def _card(project: RecentProject, rank: int) -> None:
                                      callback=lambda sender, *_, p=project.path: _open(sender, p))
         with dpg.drawlist(width=CARD_W, height=CARD_H, pos=(0, 0)):
             _draw_cover(project, thumbnail, CARD_W, CARD_H, badge=True)
-            highlight = dpg.draw_rectangle((1, 1), (CARD_W - 1, CARD_H - 1), show=False,
-                                           color=COLORS["accent_active"], thickness=2,
+            edge = pxf(1)
+            highlight = dpg.draw_rectangle((edge, edge), (CARD_W - edge, CARD_H - edge),
+                                           show=False,
+                                           color=COLORS["accent_active"], thickness=pxf(2),
                                            fill=COLORS["card_hover"])
-        with dpg.group(pos=(12, CARD_H + 8)):
-            dpg.add_text(_truncate(project.name, CARD_W - 24))
+        with dpg.group(pos=(px(12), CARD_H + px(8))):
+            dpg.add_text(_truncate(project.name, CARD_W - px(24)))
             date = dpg.add_text(format_last_used(project.last_used, datetime.now()),
                                 color=_MUTED)
             if dpg.does_item_exist(_SMALL_FONT):
@@ -287,8 +295,8 @@ def _render_list(shown: list[RecentProject]) -> None:
         dpg.add_table_column(label="", width_fixed=True, init_width_or_weight=thumb_w)
         dpg.add_table_column(label="Nom", init_width_or_weight=3)
         dpg.add_table_column(label="Dossier", init_width_or_weight=5)
-        dpg.add_table_column(label="Durée", width_fixed=True, init_width_or_weight=64)
-        dpg.add_table_column(label="Format", width_fixed=True, init_width_or_weight=56)
+        dpg.add_table_column(label="Durée", width_fixed=True, init_width_or_weight=px(64))
+        dpg.add_table_column(label="Format", width_fixed=True, init_width_or_weight=px(56))
         dpg.add_table_column(label="Dernière utilisation", init_width_or_weight=3)
         for rank, project in enumerate(shown):
             thumbnail = home_thumbnails.get(project.path)
@@ -351,24 +359,28 @@ def _draw_cover(project, thumbnail, width: int, height: int, badge: bool) -> Non
     preview = thumbnail.preview
     label = (f"{format_duration(preview.duration)}  {preview.canvas_format}" if preview
              else "Projet illisible")
-    text_size = 13
+    text_size = px(13)
     label_w = len(label) * text_size * 0.46  # chasse moyenne d'Inter à cette taille
     fill = COLORS["badge_bg"] if preview else COLORS["danger"]
-    dpg.draw_rectangle((width - label_w - 18, height - 26), (width - 6, height - 6),
-                       fill=fill, color=(0, 0, 0, 0), rounding=4)
-    dpg.draw_text((width - label_w - 12, height - 23), label, size=text_size,
+    dpg.draw_rectangle((width - label_w - pxf(18), height - pxf(26)),
+                       (width - pxf(6), height - pxf(6)),
+                       fill=fill, color=(0, 0, 0, 0), rounding=pxf(4))
+    dpg.draw_text((width - label_w - pxf(12), height - pxf(23)), label, size=text_size,
                   color=COLORS["timecode"])
 
 
 # --- Mise en page ----------------------------------------------------------------------
 
-def resize(width: int, height: int) -> None:
-    """Adapte la barre latérale, la zone des projets et le nombre de colonnes."""
+def resize(width: int, height: int, inset: int = 0) -> None:
+    """Adapte la barre latérale, la zone des projets et le nombre de colonnes.
+
+    `inset` : marge laissée vide tout autour (fenêtre agrandie, voir screens.resize)."""
     global _size
     _size = (width, height)
-    body_h = max(height - TITLE_BAR_HEIGHT, 200)
+    dpg.configure_item(BODY_TAG, pos=(inset, TITLE_BAR_HEIGHT + inset))
+    body_h = max(height - TITLE_BAR_HEIGHT, px(200))
     dpg.configure_item(SIDEBAR_TAG, height=body_h)
-    dpg.configure_item(MAIN_TAG, width=max(width - SIDEBAR_WIDTH, 320), height=body_h)
+    dpg.configure_item(MAIN_TAG, width=max(width - SIDEBAR_WIDTH, px(320)), height=body_h)
     if _layout_key != (_view, _columns(), not visible_projects() and _area()):
         _render()
 
@@ -377,7 +389,7 @@ def _area() -> tuple[int, int]:
     """Taille utile de la zone des projets (sans marges ni barre de défilement)."""
     width, height = _size
     return (max(width - SIDEBAR_WIDTH - 2 * _MAIN_PADDING[0] - _SCROLLBAR, CARD_W),
-            max(height - TITLE_BAR_HEIGHT - 2 * _MAIN_PADDING[1] - 56, 120))
+            max(height - TITLE_BAR_HEIGHT - 2 * _MAIN_PADDING[1] - px(56), px(120)))
 
 
 def _columns() -> int:
@@ -435,7 +447,7 @@ def reveal(path: Path) -> None:
 
 def _text_width(text: str) -> int:
     size = dpg.get_text_size(text) if dpg.is_dearpygui_running() else None
-    return int(size[0]) if size else len(text) * 7
+    return int(size[0]) if size else round(len(text) * pxf(7))
 
 
 def _truncate(name: str, max_width: int) -> str:
@@ -502,8 +514,8 @@ def _load_fonts() -> None:
     if not os.path.exists(FONT_INTER) or dpg.does_item_exist(_HEADING_FONT):
         return
     with dpg.font_registry():
-        dpg.add_font(FONT_INTER, _HEADING_FONT_SIZE, tag=_HEADING_FONT)
-        dpg.add_font(FONT_INTER, _TITLE_FONT_SIZE, tag=_TITLE_FONT)
+        dpg.add_font(FONT_INTER, px(_HEADING_FONT_SIZE), tag=_HEADING_FONT)
+        dpg.add_font(FONT_INTER, px(_TITLE_FONT_SIZE), tag=_TITLE_FONT)
 
 
 def _themes() -> None:
@@ -532,35 +544,35 @@ def _themes() -> None:
         dpg.add_theme_color(dpg.mvThemeCol_PopupBg, COLORS["bg_main"])
         dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, *_MAIN_PADDING)
         dpg.add_theme_style(dpg.mvStyleVar_WindowBorderSize, 0)
-        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 6)
-        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 10, 7)
+        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(6))
+        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(10), px(7))
         dpg.add_theme_style(dpg.mvStyleVar_ChildRounding, 0)
-        dpg.add_theme_style(dpg.mvStyleVar_ScrollbarSize, 10)
-        dpg.add_theme_style(dpg.mvStyleVar_ScrollbarRounding, 6)
-        dpg.add_theme_style(dpg.mvStyleVar_CellPadding, 8, 6)
+        dpg.add_theme_style(dpg.mvStyleVar_ScrollbarSize, px(10))
+        dpg.add_theme_style(dpg.mvStyleVar_ScrollbarRounding, px(6))
+        dpg.add_theme_style(dpg.mvStyleVar_CellPadding, px(8), px(6))
         dpg.add_theme_style(dpg.mvStyleVar_SelectableTextAlign, 0, 0.5)
     with dpg.theme(tag=_SIDEBAR_THEME), dpg.theme_component(dpg.mvAll):
         dpg.add_theme_color(dpg.mvThemeCol_ChildBg, COLORS["title_bar"])
         dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, _SIDEBAR_PADDING, 0)
-        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 8)
+        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(8), px(8))
     with dpg.theme(tag=_PRIMARY_THEME), dpg.theme_component(dpg.mvButton):
         dpg.add_theme_color(dpg.mvThemeCol_Button, COLORS["accent"])
         dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, COLORS["accent_active"])
         dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["accent"])
         dpg.add_theme_color(dpg.mvThemeCol_Text, (255, 255, 255, 255))
-        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 8)
+        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(8))
     for tag, idle in ((_TOGGLE_THEME, clear), (_TOGGLE_ACTIVE_THEME, COLORS["section_header"])):
         with dpg.theme(tag=tag), dpg.theme_component(dpg.mvImageButton):
             dpg.add_theme_color(dpg.mvThemeCol_Button, idle)
             dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, COLORS["section_hover"])
             dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["accent"])
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 9, 8)
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 6)
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(9), px(8))
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(6))
     with dpg.theme(tag=_CARD_THEME), dpg.theme_component(dpg.mvAll):
         dpg.add_theme_color(dpg.mvThemeCol_ChildBg, COLORS["card_bg"])
         dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 0, 0)
-        dpg.add_theme_style(dpg.mvStyleVar_ChildRounding, 8)
-        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 3)
+        dpg.add_theme_style(dpg.mvStyleVar_ChildRounding, px(8))
+        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(8), px(3))
     with dpg.theme(tag=_OVERLAY_THEME), dpg.theme_component(dpg.mvSelectable):
         dpg.add_theme_color(dpg.mvThemeCol_Text, clear)
         dpg.add_theme_color(dpg.mvThemeCol_Header, clear)
@@ -572,8 +584,8 @@ def _themes() -> None:
         dpg.add_theme_color(dpg.mvThemeCol_HeaderActive, COLORS["section_header"])
         dpg.add_theme_style(dpg.mvStyleVar_SelectableTextAlign, 0, 0.5)
     with dpg.theme(tag=_POPUP_THEME), dpg.theme_component(dpg.mvAll):
-        dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 8, 8)
-        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 6)
-        dpg.add_theme_style(dpg.mvStyleVar_PopupRounding, 6)
-        dpg.add_theme_style(dpg.mvStyleVar_PopupBorderSize, 1)
+        dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, px(8), px(8))
+        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(8), px(6))
+        dpg.add_theme_style(dpg.mvStyleVar_PopupRounding, px(6))
+        dpg.add_theme_style(dpg.mvStyleVar_PopupBorderSize, px(1))
         dpg.add_theme_color(dpg.mvThemeCol_Border, COLORS["section_header"])

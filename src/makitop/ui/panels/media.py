@@ -11,6 +11,7 @@ from makitop.model.media import Media, MediaKind
 from makitop.ui.panels import effects as effects_panel
 from makitop.ui.panels import text_presets
 from makitop.ui.panels import transitions as transitions_panel
+from makitop.ui.scale import px, pxf
 
 TAG = "media_panel"
 TITLE_TAG = "media_panel_title"
@@ -19,7 +20,11 @@ CONTENT_TAG = "media_content_container"
 _TEXTURE_REGISTRY = "media_texture_registry"
 _PANEL_HANDLER = "media_panel_handler"
 _CLICK_HANDLER = "media_click_handler"
-_ITEM_PADDING = 8
+_ITEM_PADDING = px(8)
+# Taille affichée des vignettes (la texture garde sa résolution, voir add_media).
+_THUMB_W, _THUMB_H = px(thumbnails.THUMB_W), px(thumbnails.THUMB_H)
+# Marge gauche du contenu du panneau (la même à droite).
+_INDENT = px(16)
 _MISSING_COLOR = (230, 90, 80)
 
 _ICON_VIDEO = ">"
@@ -29,8 +34,8 @@ _ICON_IMAGE = "#"
 _THUMB_BORDER_COLOR = (80, 80, 80, 200)
 _BADGE_BG_COLOR = (20, 20, 20, 210)
 _BADGE_TEXT_COLOR = (255, 255, 255, 255)
-_BADGE_PAD = 3
-_BADGE_SIZE = 13
+_BADGE_PAD = px(3)
+_BADGE_SIZE = px(13)
 
 SECTIONS: list[tuple[str, str]] = [
     ("imports", "Médias importés"),
@@ -95,7 +100,7 @@ _SORT_OPTIONS: list[tuple[str, str]] = [
     ("type", "Type"),
 ]
 _SORT_LABEL_TO_KEY: dict[str, str] = {label: key for key, label in _SORT_OPTIONS}
-_SORT_COMBO_W = 130
+_SORT_COMBO_W = px(130)
 
 
 def _filter_btn_tag(kind: MediaKind | None) -> str:
@@ -140,9 +145,9 @@ def create(
     # 1. THÈME DU PANNEAU
     with dpg.theme(tag="media_panel_theme"):
         with dpg.theme_component(dpg.mvAll):
-            dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 12, 12)
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 8)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 8, 6)
+            dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(12), px(12))
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(8))
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(8), px(6))
 
     # 2. THÈME DU BOUTON FILTRE ACTIF
     with dpg.theme() as _filter_active_theme:
@@ -150,7 +155,7 @@ def create(
             dpg.add_theme_color(dpg.mvThemeCol_Button, (60, 120, 175, 255))
             dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (80, 140, 195, 255))
             dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (40, 100, 155, 255))
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 8)
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(8))
 
     # Fenêtre flottante ghost pour drag & drop (créée au niveau viewport)
     with dpg.window(
@@ -169,8 +174,8 @@ def create(
     ):
         dpg.add_drawlist(
             tag=_DRAG_GHOST_DL,
-            width=thumbnails.THUMB_W,
-            height=thumbnails.THUMB_H + 18,
+            width=_THUMB_W,
+            height=_THUMB_H + px(18),
         )
 
     dpg.add_texture_registry(tag=_TEXTURE_REGISTRY)
@@ -207,26 +212,26 @@ def create(
     with dpg.child_window(tag=TAG, border=False):
         dpg.bind_item_theme(TAG, "media_panel_theme")
 
-        dpg.add_spacer(height=4)
+        dpg.add_spacer(height=px(4))
 
-        with dpg.group(horizontal=True, tag=_TITLE_ROW_TAG, indent=16):
+        with dpg.group(horizontal=True, tag=_TITLE_ROW_TAG, indent=_INDENT):
             dpg.add_text("", tag=TITLE_TAG)
             dpg.add_spacer(width=0, tag=_TITLE_SPACER_TAG)
             dpg.add_button(
                 tag=_ADD_BUTTON_TAG,
                 label="+",
-                width=24,
-                height=24,
+                width=px(24),
+                height=px(24),
                 show=False,
                 callback=lambda: _on_add_media() if _on_add_media else None,
             )
             with dpg.tooltip(_ADD_BUTTON_TAG):
                 dpg.add_text("Ajouter des médias [Ctrl+I]")
         # Le séparateur ignore l'indentation, ce qui donne un bel effet "bord à bord" moderne
-        dpg.add_separator(indent=16)
+        dpg.add_separator(indent=_INDENT)
         
         # Groupe principal du contenu : tout est poussé de 16px vers la droite
-        with dpg.group(tag="media_padded_content", indent=16):
+        with dpg.group(tag="media_padded_content", indent=_INDENT):
             for key, _ in SECTIONS:
                 with dpg.group(tag=section_tag(key), show=False):
                     if key == "imports":
@@ -273,7 +278,7 @@ def create(
                             callback=_on_search_change,
                         )
                         
-                        dpg.add_spacer(height=8)
+                        dpg.add_spacer(height=px(8))
                         dpg.add_group(tag=_GRID_TAG)
                     elif key == "effects":
                         effects_panel.build()
@@ -287,8 +292,8 @@ def _on_panel_resize() -> None:
     with _lock:
         w = dpg.get_item_rect_size(TAG)[0]
         # On calcule mathématiquement la marge de droite
-        if w > 32:
-            inner_w = w - 32 # Largeur totale moins 16px à gauche et 16px à droite
+        if w > 2 * _INDENT:
+            inner_w = w - 2 * _INDENT # Largeur totale moins 16px à gauche et 16px à droite
             
             # On force les barres étirables à adopter cette largeur parfaite
             if dpg.does_item_exist(_FILTER_ROW_TAG):
@@ -304,11 +309,11 @@ def _on_panel_resize() -> None:
 
 def _compute_cols() -> int:
     w = dpg.get_item_rect_size(TAG)[0]
-    if w <= 32:
+    if w <= 2 * _INDENT:
         return 1
     # On précise à l'algorithme des miniatures que la largeur utile est amputée de 32px
-    w_inner = w - 32
-    return max(1, int((w_inner - _ITEM_PADDING) / (thumbnails.THUMB_W + _ITEM_PADDING)))
+    w_inner = w - 2 * _INDENT
+    return max(1, int((w_inner - _ITEM_PADDING) / (_THUMB_W + _ITEM_PADDING)))
 
 
 def _update_title_spacer() -> None:
@@ -328,7 +333,7 @@ def _update_title_spacer() -> None:
     # 4. Calcul de l'espacement :
     # On retire 32px (16px de padding à gauche + 16px à droite)
     # On retire 60px pour la largeur du bouton "+" et une marge de sécurité
-    spacer_w = max(0, int(panel_size[0]) - int(title_size[0]) - 32 - 60)
+    spacer_w = max(0, int(panel_size[0]) - int(title_size[0]) - 2 * _INDENT - px(60))
     
     if dpg.does_item_exist(_TITLE_SPACER_TAG):
         dpg.configure_item(_TITLE_SPACER_TAG, width=spacer_w)
@@ -368,7 +373,7 @@ def _confirm_delete_media(media: Media) -> None:
         dpg.delete_item(dialog_tag)
 
     label = media.path.stem
-    w, h = 360, 120
+    w, h = px(360), px(120)
     vw, vh = dpg.get_viewport_width(), dpg.get_viewport_height()
     with dpg.window(
         tag=dialog_tag,
@@ -380,16 +385,16 @@ def _confirm_delete_media(media: Media) -> None:
         pos=((vw - w) // 2, (vh - h) // 2),
     ):
         dpg.add_text(f'Supprimer « {label} » et tous ses clips de la timeline ?')
-        dpg.add_spacer(height=8)
+        dpg.add_spacer(height=px(8))
         with dpg.group(horizontal=True):
             dpg.add_button(
                 label="Supprimer",
-                width=100,
+                width=px(100),
                 callback=lambda: _do_delete_media(media, dialog_tag),
             )
             dpg.add_button(
                 label="Annuler",
-                width=80,
+                width=px(80),
                 callback=lambda: dpg.delete_item(dialog_tag),
             )
 
@@ -446,14 +451,18 @@ def tick() -> None:
     # Seuil de mouvement → drag actif
     if btn and _drag_candidate is not None and not _drag_active and _drag_start_pos is not None:
         pos = dpg.get_mouse_pos(local=False)
-        if abs(pos[0] - _drag_start_pos[0]) > 5 or abs(pos[1] - _drag_start_pos[1]) > 5:
+        threshold = px(5)
+        if (abs(pos[0] - _drag_start_pos[0]) > threshold
+                or abs(pos[1] - _drag_start_pos[1]) > threshold):
             _drag_active = True
             _dragging_media = _drag_candidate
 
     # Fenêtre ghost qui suit le curseur
     if _drag_active and _dragging_media is not None and dpg.does_item_exist(_DRAG_GHOST_TAG):
         pos = dpg.get_mouse_pos(local=False)
-        dpg.configure_item(_DRAG_GHOST_TAG, pos=(int(pos[0]) + 16, int(pos[1]) + 16), show=True)
+        offset = px(16)
+        dpg.configure_item(_DRAG_GHOST_TAG, pos=(int(pos[0]) + offset, int(pos[1]) + offset),
+                           show=True)
         if _ghost_drawn_for is not _dragging_media:
             _ghost_drawn_for = _dragging_media
             _redraw_ghost(_dragging_media)
@@ -478,7 +487,7 @@ def _redraw_ghost(media: Media) -> None:
     if not dpg.does_item_exist(_DRAG_GHOST_DL):
         return
     dpg.delete_item(_DRAG_GHOST_DL, children_only=True)
-    tw, th = thumbnails.THUMB_W, thumbnails.THUMB_H
+    tw, th = _THUMB_W, _THUMB_H
     texture_tag = f"texture_{media.id}"
     if dpg.does_item_exist(texture_tag):
         dpg.draw_image(texture_tag, (0, 0), (tw, th), parent=_DRAG_GHOST_DL)
@@ -487,15 +496,15 @@ def _redraw_ghost(media: Media) -> None:
         (0, 0), (tw, th),
         fill=(0, 0, 0, 90),
         color=(100, 200, 120, 180),
-        thickness=2,
+        thickness=pxf(2),
         parent=_DRAG_GHOST_DL,
     )
     # Nom du média en dessous
     name = _truncate(media.path.stem, tw)
     dpg.draw_text(
-        (2, th + 2), name,
+        (px(2), th + px(2)), name,
         color=(220, 225, 235, 230),
-        size=12,
+        size=px(12),
         parent=_DRAG_GHOST_DL,
     )
 
@@ -634,8 +643,8 @@ def _append(media: Media, cols: int) -> None:
     draw_tag = f"media_draw_{media.id}"
     dpg.add_drawlist(
         tag=draw_tag,
-        width=thumbnails.THUMB_W,
-        height=thumbnails.THUMB_H,
+        width=_THUMB_W,
+        height=_THUMB_H,
         parent=item_tag,
         user_data=media,
     )
@@ -643,28 +652,28 @@ def _append(media: Media, cols: int) -> None:
     dpg.draw_image(
         f"texture_{media.id}",
         pmin=(0, 0),
-        pmax=(thumbnails.THUMB_W, thumbnails.THUMB_H),
+        pmax=(_THUMB_W, _THUMB_H),
         parent=draw_tag,
     )
     _draw_overlays(draw_tag, media)
 
-    name = _truncate(media.path.stem, thumbnails.THUMB_W)
+    name = _truncate(media.path.stem, _THUMB_W)
     text_w = dpg.get_text_size(name)[0]
-    indent = max(0, int((thumbnails.THUMB_W - text_w) / 2))
+    indent = max(0, int((_THUMB_W - text_w) / 2))
     name_tag = dpg.add_text(name, indent=indent, parent=item_tag, user_data=media)
     dpg.bind_item_handler_registry(name_tag, _CLICK_HANDLER)
     if not media.path.is_file():
         # Fichier déplacé ou supprimé : la fenêtre « Médias introuvables » permet de le relier.
         label = "Introuvable"
-        indent = max(0, int((thumbnails.THUMB_W - dpg.get_text_size(label)[0]) / 2))
+        indent = max(0, int((_THUMB_W - dpg.get_text_size(label)[0]) / 2))
         dpg.add_text(label, parent=item_tag, indent=indent, color=_MISSING_COLOR)
 
     _item_count += 1
 
 
 def _draw_overlays(draw_tag: str, media: Media) -> None:
-    tw = thumbnails.THUMB_W
-    th = thumbnails.THUMB_H
+    tw = _THUMB_W
+    th = _THUMB_H
 
     ext = media.path.suffix.lstrip(".").upper()
     if media.kind is MediaKind.VIDEO:
@@ -693,8 +702,8 @@ def _draw_overlays(draw_tag: str, media: Media) -> None:
         (tw - 1, th - 1),
         color=(60, 120, 175, 0),
         fill=(60, 120, 175, 0),
-        thickness=2,
-        rounding=4,
+        thickness=pxf(2),
+        rounding=pxf(4),
         tag=f"media_hover_overlay_{media.id}",
         parent=draw_tag,
     )

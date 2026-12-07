@@ -3,11 +3,12 @@
 import dearpygui.dearpygui as dpg
 
 from makitop.ui.dialogs import center_window
+from makitop.ui.scale import px
 
 TAG = "message_window"
 TEXT_TAG = "message_window_text"
-WIDTH = 450
-HEIGHT = 110
+WIDTH = px(450)
+HEIGHT = px(110)
 
 
 def create() -> None:
@@ -20,8 +21,8 @@ def create() -> None:
         no_collapse=True,
         autosize=True,
     ):
-        dpg.add_text("", tag=TEXT_TAG, wrap=WIDTH - 30)
-        dpg.add_button(label="OK", width=WIDTH - 16, callback=lambda: dpg.hide_item(TAG))
+        dpg.add_text("", tag=TEXT_TAG, wrap=WIDTH - px(30))
+        dpg.add_button(label="OK", width=WIDTH - px(16), callback=lambda: dpg.hide_item(TAG))
 
 
 def show(title: str, text: str) -> None:

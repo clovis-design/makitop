@@ -10,6 +10,7 @@ from makitop.model.composition import FORMATS
 from makitop.ui.dialogs import message
 from makitop.ui.dialogs.file_dialogs import chosen_path
 from makitop.ui.panels.preview import FPS_CHOICES, PREVIEW_QUALITIES
+from makitop.ui.scale import px
 
 DIALOG = "export_video_dialog"
 WINDOW = "export_video_progress"
@@ -50,20 +51,20 @@ class ExportDialog:
             dpg.add_separator()
             dpg.add_text("Réglages de sortie")
             dpg.add_combo(list(RESOLUTIONS), tag=RESOLUTION,
-                          label="Résolution", default_value="HD (720p)", width=220,
+                          label="Résolution", default_value="HD (720p)", width=px(220),
                           callback=self._update_summary)
             dpg.add_combo(["Projet", *FPS_CHOICES],
-                          tag=FPS, label="Images / seconde", default_value="60", width=220,
+                          tag=FPS, label="Images / seconde", default_value="60", width=px(220),
                           callback=self._update_summary)
             dpg.add_combo(list(QUALITIES), tag=QUALITY, label="Qualité",
-                          default_value="Haute qualité", width=220)
+                          default_value="Haute qualité", width=px(220))
             dpg.add_text("Cadence élevée : privilégiez des sources à haute cadence.",
                          tag=FPS_NOTE, show=False)
-            dpg.add_spacer(height=4)
+            dpg.add_spacer(height=px(4))
             dpg.add_button(label="Choisir le fichier…", callback=self._choose_file)
         with dpg.file_dialog(
             tag=DIALOG, label="Exporter en MP4", show=False, modal=True,
-            width=700, height=450, file_count=1, callback=self._chosen,
+            width=px(700), height=px(450), file_count=1, callback=self._chosen,
         ):
             dpg.add_file_extension("Vidéo MP4{.mp4}")
         with dpg.window(
@@ -71,7 +72,7 @@ class ExportDialog:
             no_collapse=True, autosize=True, modal=True,
         ):
             dpg.add_text("Encodage du montage en H.264 / AAC…")
-            dpg.add_progress_bar(tag=PROGRESS, width=400)
+            dpg.add_progress_bar(tag=PROGRESS, width=px(400))
             dpg.add_button(tag=CANCEL, label="Annuler", callback=self._cancel)
 
     def open(self):

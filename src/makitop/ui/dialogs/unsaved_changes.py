@@ -6,14 +6,15 @@ import dearpygui.dearpygui as dpg
 
 from makitop.application.projects import ProjectSession
 from makitop.ui.dialogs import center_window
+from makitop.ui.scale import px
 
 TAG = "unsaved_changes_window"
 TEXT_TAG = "unsaved_changes_text"
 SAVE_BUTTON = "unsaved_changes_save"
 DISCARD_BUTTON = "unsaved_changes_discard"
 CANCEL_BUTTON = "unsaved_changes_cancel"
-WIDTH = 460
-HEIGHT = 120
+WIDTH = px(460)
+HEIGHT = px(120)
 
 # save(then) enregistre le projet (en demandant un emplacement si besoin) puis appelle then.
 SaveThen = Callable[[Callable[[], None]], None]
@@ -36,8 +37,8 @@ def create(session: ProjectSession, save: SaveThen) -> None:
         autosize=True,
         on_close=_cancel,
     ):
-        dpg.add_text("", tag=TEXT_TAG, wrap=WIDTH - 20)
-        dpg.add_spacer(height=4)
+        dpg.add_text("", tag=TEXT_TAG, wrap=WIDTH - px(20))
+        dpg.add_spacer(height=px(4))
         with dpg.group(horizontal=True):
             dpg.add_button(tag=SAVE_BUTTON, label="Enregistrer", callback=_on_save)
             dpg.add_button(tag=DISCARD_BUTTON, label="Ne pas enregistrer", callback=_on_discard)

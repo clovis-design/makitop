@@ -30,9 +30,12 @@ def resize() -> None:
     """Adapte l'écran affiché à la taille de la fenêtre."""
     if not dpg.is_viewport_ok():  # pas de viewport dans les tests
         return
-    width, height = dpg.get_viewport_client_width(), dpg.get_viewport_client_height()
-    title_bar.resize(width, height)
+    # Agrandie, la fenêtre déborde de l'écran : l'interface se place dans la partie visible.
+    inset = title_bar.inset()
+    width = dpg.get_viewport_client_width() - 2 * inset
+    height = dpg.get_viewport_client_height() - 2 * inset
+    title_bar.resize(width, height, inset)
     if home_shown():
-        home.resize(width, height)
+        home.resize(width, height, inset)
     else:
-        main_window.resize(width, height)
+        main_window.resize(width, height, inset)

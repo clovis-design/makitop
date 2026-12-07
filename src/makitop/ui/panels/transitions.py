@@ -10,6 +10,7 @@ from makitop.engine.transitions import blend, is_available
 from makitop.model.transitions import GROUPS
 from makitop.ui.assets.style import COLORS
 from makitop.ui.panels.catalog_grid import COLUMNS, THUMB_H, THUMB_W, TILE_THEME, load_theme
+from makitop.ui.scale import px
 
 REGISTRY = "transition_texture_registry"
 FILTER = "transition_category"
@@ -39,8 +40,9 @@ def thumbnail(kind):
     a = np.full((THUMB_H, THUMB_W, 4), (31, 72, 137, 255), np.uint8)
     b = np.full_like(a, 255)
     b[..., :3] = (143, 45, 89)
-    cv2.circle(a, (23, 19), 10, (126, 222, 255, 255), -1, cv2.LINE_AA)
-    cv2.fillConvexPoly(b, np.array(((37, 36), (61, 9), (76, 36)), np.int32),
+    cv2.circle(a, (px(23), px(19)), px(10), (126, 222, 255, 255), -1, cv2.LINE_AA)
+    points = ((37, 36), (61, 9), (76, 36))
+    cv2.fillConvexPoly(b, np.array([(px(x), px(y)) for x, y in points], np.int32),
                        (255, 185, 113, 255), cv2.LINE_AA)
     pixels = blend(a, b, kind, 0.44)
     return pixels.astype(np.float32).ravel() / 255
@@ -63,7 +65,7 @@ def build():
                   default_value=_ALL, width=-1, callback=_filter, user_data=groups)
     for index, (title, items) in enumerate(groups):
         with dpg.group(tag=_group_tag(index)):
-            dpg.add_spacer(height=4)
+            dpg.add_spacer(height=px(4))
             dpg.add_text(title)
             with dpg.table(header_row=False) as table:
                 for _ in range(COLUMNS):

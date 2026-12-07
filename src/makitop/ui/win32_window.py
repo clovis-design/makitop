@@ -110,6 +110,41 @@ def _frame_api():
     return user32, wndproc
 
 
+def enable_dpi_awareness() -> None:
+    """Déclare le processus « DPI aware », à appeler avant de créer la fenêtre.
+
+    Sans cela, sur un écran mis à l'échelle (125 %, 150 %...), Windows dessine la fenêtre
+    à 100 % puis étire l'image : tout le texte devient flou. Ici, Dear PyGui dessine
+    directement aux pixels réels de l'écran.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (Windows 10 1703+)
+        if ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return
+    except (AttributeError, OSError):
+        pass
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
+    except (AttributeError, OSError):
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except (AttributeError, OSError):
+            log.warning("Impossible d'activer la prise en charge du DPI")
+
+
+@functools.cache
+def dpi_scale() -> float:
+    """Mise à l'échelle de Windows (1.0 à 100 %, 1.25 à 125 %...) ; 1.0 hors de Windows."""
+    if sys.platform != "win32":
+        return 1.0
+    try:
+        return max(1.0, ctypes.windll.user32.GetDpiForSystem() / 96)
+    except (AttributeError, OSError):
+        return 1.0
+
+
 def find_hwnd(title_prefix: str) -> int | None:
     """Fenêtre visible de ce processus dont le titre commence par `title_prefix`."""
     user32 = _user32()
@@ -172,6 +207,21 @@ def work_area(hwnd: int | None) -> tuple[int, int, int, int] | None:
         return None
     rect = info.rcWork
     return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+
+
+def maximized_inset(hwnd: int | None) -> int:
+    """Largeur (px) de fenêtre hors de l'écran sur chaque bord quand elle est agrandie.
+
+    Windows fait déborder une fenêtre agrandie de l'épaisseur de son cadre ; la zone
+    cliente couvrant toute la fenêtre (voir `install_native_frame`), l'interface doit
+    laisser cette marge vide tout autour. 0 si la fenêtre n'est pas agrandie.
+    """
+    if hwnd is None or not is_zoomed(hwnd):
+        return 0
+    area, rect = work_area(hwnd), window_rect(hwnd)
+    if area is None or rect is None:
+        return 0
+    return max(0, area[0] - rect[0], area[1] - rect[1])
 
 
 def window_rect(hwnd: int | None) -> tuple[int, int, int, int] | None:
@@ -248,9 +298,6 @@ def install_native_frame(hwnd: int | None, zone, edge: int,
     user32, wndproc_type = api
     from ctypes import wintypes
 
-    class NcCalcSizeParams(ctypes.Structure):
-        _fields_ = [("rgrc", wintypes.RECT * 3), ("lppos", ctypes.c_void_p)]
-
     class StyleStruct(ctypes.Structure):
         _fields_ = [("styleOld", wintypes.DWORD), ("styleNew", wintypes.DWORD)]
 
@@ -284,15 +331,12 @@ def install_native_frame(hwnd: int | None, zone, edge: int,
     def procedure(h, msg, wparam, lparam):
         try:
             if msg == _WM_NCCALCSIZE:
-                # Zone cliente = fenêtre entière : le cadre natif devient invisible.
-                if wparam and user32.IsZoomed(h):
-                    # Agrandie, Windows déborde de l'écran de l'épaisseur du cadre :
-                    # on ramène la zone cliente à la zone de travail (barre des tâches).
-                    area = work_area(h)
-                    if area is not None:
-                        x, y, width, height = area
-                        params = NcCalcSizeParams.from_address(lparam)
-                        params.rgrc[0] = wintypes.RECT(x, y, x + width, y + height)
+                # Zone cliente = fenêtre entière : le cadre natif devient invisible. Même
+                # agrandie, où Windows fait déborder la fenêtre de l'écran de l'épaisseur
+                # du cadre : Dear PyGui dessine une image de la taille de la fenêtre, et une
+                # zone cliente plus petite forcerait Windows à la réduire en sautant des
+                # colonnes et des lignes de pixels (lettres coupées). L'interface se
+                # décale donc elle-même dans la partie visible (voir `maximized_inset`).
                 return 0
             if (msg == _WM_STYLECHANGING and wparam & 0xFFFFFFFF == _GWL_STYLE & 0xFFFFFFFF
                     and h not in _frame_paused):

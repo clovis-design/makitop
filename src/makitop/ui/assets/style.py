@@ -30,7 +30,9 @@ COLORS = {
 }
 
 # --- POLICES ---
-FONT_INTER = "src/makitop/ui/assets/fonts/Inter-VariableFont_slnt,wght.ttf"
+# Chemin absolu : un chemin relatif ne marche que lancé depuis la racine du dépôt, sinon
+# Dear PyGui retombe sur sa police bitmap par défaut (ProggyClean), pixelisée.
+FONT_INTER = str(Path(__file__).resolve().parent / "fonts" / "Inter-VariableFont_slnt,wght.ttf")
 
 # --- IMAGES ---
 IMAGES_DIR = Path(__file__).resolve().parent / "images"

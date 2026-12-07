@@ -11,11 +11,14 @@ from makitop.ui import menu_bar, shortcuts, title_bar
 from makitop.ui.assets.style import COLORS, FONT_INTER
 from makitop.ui.layout import TITLE_BAR_HEIGHT, V_SPACING, compute_layout
 from makitop.ui.panels import media, preview, properties, sidebar, timeline
+from makitop.ui.scale import px
 
 ROOT = "main_window"
 TOP_ROW = "main_top_row"
 FULLSCREEN_WINDOW = "fullscreen_window"
 FULLSCREEN_THEME = "fullscreen_theme"
+TOP_SPACER = "main_top_spacer"
+BODY = "main_body"
 
 _fullscreen = False
 
@@ -54,10 +57,9 @@ def setup_fonts() -> None:
             dpg.add_font_registry(tag="font_registry")
             
         with dpg.font_registry():
-            default_font = dpg.add_font(FONT_INTER, 16)
-            # Taille 10 est souvent plus lisible que 8 pour les petits écrans
-            dpg.add_font(FONT_INTER, 15, tag="small_text_font")
-            dpg.add_font(FONT_INTER, 19, tag="timecode_font")
+            default_font = dpg.add_font(FONT_INTER, px(16))
+            dpg.add_font(FONT_INTER, px(15), tag="small_text_font")
+            dpg.add_font(FONT_INTER, px(19), tag="timecode_font")
             
         dpg.bind_font(default_font)
     else:
@@ -83,8 +85,8 @@ def build(
     setup_fonts()
     with dpg.window(tag=ROOT, no_title_bar=True, no_move=True, no_resize=True):
         # Place de la barre de titre, posée par-dessus cette fenêtre.
-        dpg.add_spacer(height=TITLE_BAR_HEIGHT - V_SPACING)
-        with dpg.group(horizontal=True):
+        dpg.add_spacer(height=TITLE_BAR_HEIGHT - V_SPACING, tag=TOP_SPACER)
+        with dpg.group(horizontal=True, tag=BODY):
             sidebar.create()
             media.create(on_media_selected, actions.get(menu_bar.IMPORT_MEDIA), on_add_to_timeline,
                          on_add_text=on_add_text)
@@ -138,11 +140,15 @@ def set_fullscreen(on: bool) -> None:
         resize(dpg.get_viewport_client_width(), dpg.get_viewport_client_height())
 
 
-def resize(width: int, height: int) -> None:
+def resize(width: int, height: int, inset: int = 0) -> None:
+    """`inset` : marge laissée vide tout autour (fenêtre agrandie, voir screens.resize)."""
     if _fullscreen:
         dpg.configure_item(preview.TAG, width=width, height=height)
         preview.resize(width, height)
         return
+    # -1 : pas de retrait (0 vaudrait le retrait par défaut d'ImGui).
+    dpg.configure_item(TOP_SPACER, height=TITLE_BAR_HEIGHT - V_SPACING + inset)
+    dpg.configure_item(BODY, indent=inset if inset > 0 else -1)
     layout = compute_layout(width, height)
     for tag, size in (
         (sidebar.TAG, layout.sidebar),

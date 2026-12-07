@@ -4,6 +4,7 @@ import dearpygui.dearpygui as dpg
 from pathlib import Path
 
 from makitop.ui.panels import media
+from makitop.ui.scale import px
 
 TAG = "sidebar_panel"
 SELECTED_THEME = "sidebar_selected_theme"
@@ -21,8 +22,8 @@ ICON_FILES: dict[str, str] = {
 }
 
 # --- Tailles ---
-ICON_SIZE = 36          # la valeur pour agrandir/réduire l'icône
-SIDEBAR_WIDTH = 80      # Largeur estimée de la barre (pour le calcul du centrage)
+ICON_SIZE = px(36)          # la valeur pour agrandir/réduire l'icône
+SIDEBAR_WIDTH = px(80)      # Largeur estimée de la barre (pour le calcul du centrage)
 
 # Textes courts à afficher sous les icônes
 SUBTITLES: dict[str, str] = {
@@ -75,17 +76,17 @@ def create() -> None:
         with dpg.theme_component(dpg.mvImageButton):
             dpg.add_theme_color(dpg.mvThemeCol_Button, (41, 74, 122))
             # Plus la valeur est haute, plus c'est arrondi (ex: 8 à 12 pour des coins doux)
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 20)
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(20))
             
         with dpg.theme_component(dpg.mvButton):
             dpg.add_theme_color(dpg.mvThemeCol_Button, (41, 74, 122))
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 20)
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(20))
     # 3. Thème pour l'infobulle (texte au survol / hover)
     with dpg.theme(tag="sidebar_tooltip_theme"):
         with dpg.theme_component(dpg.mvTooltip):
             dpg.add_theme_color(dpg.mvThemeCol_PopupBg, (16, 25, 61, 230))
             dpg.add_theme_style(dpg.mvStyleVar_WindowBorderSize, 0)
-            dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 8, 6)
+            dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, px(8), px(6))
 
     # 4. Thème pour adoucir la couleur des sous-titres (gris clair)
     with dpg.theme(tag="sidebar_subtitle_theme"):
@@ -96,7 +97,7 @@ def create() -> None:
         # On applique le thème de base avec fond transparent à toute la sidebar
         dpg.bind_item_theme(TAG, "sidebar_base_theme")
         
-        dpg.add_spacer(height=15)
+        dpg.add_spacer(height=px(15))
         
         for key, title in media.SECTIONS:
             tex_tag = texture_tag(key)
@@ -139,7 +140,7 @@ def create() -> None:
                 subtitle_text = subtitle_text[:max_chars] + "."
 
             # Ajustement du retrait basé sur le texte final
-            text_indent = max(0, icon_indent + (ICON_SIZE // 2) - (len(subtitle_text) * 3))
+            text_indent = max(0, icon_indent + (ICON_SIZE // 2) - len(subtitle_text) * px(3))
             
             txt_id = dpg.add_text(subtitle_text, indent=text_indent)
             
@@ -148,7 +149,7 @@ def create() -> None:
             if dpg.does_alias_exist("small_text_font"):
                 dpg.bind_item_font(txt_id, "small_text_font")
                 
-            dpg.add_spacer(height=15)
+            dpg.add_spacer(height=px(15))
 
 
 def select(key: str) -> None:

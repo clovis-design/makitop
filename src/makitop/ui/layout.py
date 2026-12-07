@@ -2,16 +2,18 @@
 
 from dataclasses import dataclass
 
-TITLE_BAR_HEIGHT = 36  # barre de titre personnalisée (ui/title_bar.py), menus compris
-SPACING = 8  # espace horizontal entre deux zones
-V_SPACING = 4  # espace vertical entre deux zones (item_spacing par défaut de Dear PyGui)
-SIDEBAR_WIDTH = 80
+from makitop.ui.scale import px
+
+TITLE_BAR_HEIGHT = px(36)  # barre de titre personnalisée (ui/title_bar.py), menus compris
+SPACING = px(8)  # espace horizontal entre deux zones
+V_SPACING = px(4)  # espace vertical entre deux zones (item_spacing par défaut de Dear PyGui)
+SIDEBAR_WIDTH = px(80)
 MEDIA_RATIO = 0.25
 PROPERTIES_RATIO = 0.22
 TIMELINE_RATIO = 0.4
-MIN_PANEL = 50
+MIN_PANEL = px(50)
 # Les filtres du panneau médias (Tous, Vidéo, Audio, Image, tri) tiennent sur une ligne.
-MIN_MEDIA_WIDTH = 375
+MIN_MEDIA_WIDTH = px(375)
 
 
 @dataclass(frozen=True)

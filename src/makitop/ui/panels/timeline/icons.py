@@ -4,8 +4,9 @@ import dearpygui.dearpygui as dpg
 import numpy as np
 
 from makitop.ui.panels.transport_icons import _rect, _triangle, icon_rgba
+from makitop.ui.scale import px
 
-ICON_SIZE = 16
+ICON_SIZE = px(16)  # dessinée à la taille réelle : reste nette
 NAMES = ("zoom_out", "zoom_in", "copy", "paste", "cut", "duplicate", "delete", "split",
          "undo", "redo", "keyframes")
 REGISTRY = "timeline_texture_registry"

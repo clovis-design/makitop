@@ -15,6 +15,7 @@ import numpy as np
 from makitop.model.composition import FORMATS, drag_transform, fitted_bounds, rotate_point
 from makitop.model.media import MediaKind
 from makitop.model.timeline import TextClip
+from makitop.ui import scale
 from makitop.ui.assets.style import COLORS
 from makitop.ui.panels import transport_icons
 
@@ -53,23 +54,24 @@ VIEWER_THEME = "preview_viewer_theme"
 TRANSPORT_THEME = "transport_theme"
 PLAY_THEME = "transport_play_theme"
 
-HEADER_H = 32
-SCRUB_H = 10
-TRANSPORT_H = 38
-VIEWER_MARGIN = 12
-BAR_PAD = (8, 5)
-ITEM_SPACING = 6
-QUALITY_W = 145
-FPS_W = 60
-BUTTON_PAD = (6, 4)
+# Dimensions de l'interface, mises à l'échelle de l'écran (voir ui/scale.py).
+HEADER_H = scale.px(32)
+SCRUB_H = scale.px(10)
+TRANSPORT_H = scale.px(38)
+VIEWER_MARGIN = scale.px(12)
+BAR_PAD = (scale.px(8), scale.px(5))
+ITEM_SPACING = scale.px(6)
+QUALITY_W = scale.px(145)
+FPS_W = scale.px(60)
+BUTTON_PAD = (scale.px(6), scale.px(4))
 # Largeur des 4 boutons de transport (icône + marges) et de leurs espacements.
 BUTTONS_W = 4 * (transport_icons.ICON_SIZE + 2 * BUTTON_PAD[0]) + 3 * ITEM_SPACING
 BUTTONS_H = transport_icons.ICON_SIZE + 2 * BUTTON_PAD[1]
 BUTTON_W = transport_icons.ICON_SIZE + 2 * BUTTON_PAD[0]
 # Ordonnées dans la barre de transport, pour centrer verticalement chaque élément.
 BUTTONS_Y = (TRANSPORT_H - BUTTONS_H) // 2
-TIMECODE_Y = (TRANSPORT_H - 22) // 2
-TOTAL_Y = (TRANSPORT_H - 18) // 2
+TIMECODE_Y = (TRANSPORT_H - scale.px(22)) // 2
+TOTAL_Y = (TRANSPORT_H - scale.px(18)) // 2
 
 _editor = None
 _playback = None
@@ -206,8 +208,10 @@ def _sync_scrubber():
     if px == _scrub_px:
         return
     _scrub_px = px
-    dpg.configure_item(SCRUB_FILL, pmax=(px, SCRUB_H - 2))
-    dpg.configure_item(SCRUB_HEAD, pmin=(max(0, px - 1), 0), pmax=(max(2, px + 1), SCRUB_H))
+    inset, head = scale.px(2), scale.px(1)
+    dpg.configure_item(SCRUB_FILL, pmax=(px, SCRUB_H - inset))
+    dpg.configure_item(SCRUB_HEAD, pmin=(max(0, px - head), 0),
+                       pmax=(max(2 * head, px + head), SCRUB_H))
 
 
 def _go_start():
@@ -239,8 +243,8 @@ def _themes():
     with dpg.theme(tag=PANEL_THEME):
         with dpg.theme_component(dpg.mvAll):
             dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, ITEM_SPACING, 0)
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 3)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 3)
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, scale.px(3))
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, scale.px(6), scale.px(3))
             dpg.add_theme_color(dpg.mvThemeCol_FrameBg, COLORS["field_bg"])
             dpg.add_theme_color(dpg.mvThemeCol_FrameBgHovered, COLORS["field_hover"])
             dpg.add_theme_color(dpg.mvThemeCol_FrameBgActive, COLORS["field_hover"])
@@ -257,7 +261,7 @@ def _themes():
     with dpg.theme(tag=BAR_THEME), dpg.theme_component(dpg.mvAll):
         dpg.add_theme_color(dpg.mvThemeCol_ChildBg, COLORS["section_header"])
         dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, *BAR_PAD)
-        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, ITEM_SPACING, 4)
+        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, ITEM_SPACING, scale.px(4))
     with dpg.theme(tag=VIEWER_THEME), dpg.theme_component(dpg.mvAll):
         dpg.add_theme_color(dpg.mvThemeCol_ChildBg, COLORS["viewer_bg"])
         dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 0, 0)
@@ -265,13 +269,13 @@ def _themes():
         dpg.add_theme_color(dpg.mvThemeCol_Button, (0, 0, 0, 0))
         dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, COLORS["section_hover"])
         dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["accent"])
-        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
+        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, scale.px(4))
         dpg.add_theme_style(dpg.mvStyleVar_FramePadding, *BUTTON_PAD)
     with dpg.theme(tag=PLAY_THEME), dpg.theme_component(dpg.mvImageButton):
         dpg.add_theme_color(dpg.mvThemeCol_Button, COLORS["accent"])
         dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, COLORS["accent_active"])
         dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["accent_active"])
-        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
+        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, scale.px(4))
         dpg.add_theme_style(dpg.mvStyleVar_FramePadding, *BUTTON_PAD)
 
 
@@ -286,8 +290,8 @@ def _header():
     with dpg.child_window(tag=HEADER, height=HEADER_H, border=False, no_scrollbar=True,
                           no_scroll_with_mouse=True, always_use_window_padding=True):
         with dpg.group(horizontal=True):
-            dpg.add_spacer(width=4)
-            dpg.add_combo(list(FORMATS), default_value="16:9", width=80,
+            dpg.add_spacer(width=scale.px(4))
+            dpg.add_combo(list(FORMATS), default_value="16:9", width=scale.px(80),
                           tag="composition_format", callback=_format_changed)
             with dpg.tooltip("composition_format"):
                 dpg.add_text("Format de la composition")
@@ -325,11 +329,12 @@ def _viewer():
 
 def _scrubber():
     with dpg.drawlist(width=_panel[0], height=SCRUB_H, tag=SCRUBBER):
-        dpg.draw_rectangle((0, 2), (_panel[0], SCRUB_H - 2), fill=COLORS["field_bg"],
+        inset = scale.px(2)
+        dpg.draw_rectangle((0, inset), (_panel[0], SCRUB_H - inset), fill=COLORS["field_bg"],
                            color=COLORS["field_bg"], tag=SCRUB_TRACK)
-        dpg.draw_rectangle((0, 2), (0, SCRUB_H - 2), fill=COLORS["accent"],
+        dpg.draw_rectangle((0, inset), (0, SCRUB_H - inset), fill=COLORS["accent"],
                            color=COLORS["accent"], tag=SCRUB_FILL)
-        dpg.draw_rectangle((0, 0), (2, SCRUB_H), fill=COLORS["timecode"],
+        dpg.draw_rectangle((0, 0), (scale.px(2), SCRUB_H), fill=COLORS["timecode"],
                            color=COLORS["timecode"], tag=SCRUB_HEAD)
 
 
@@ -337,7 +342,7 @@ def _transport():
     with dpg.child_window(tag=TRANSPORT, height=TRANSPORT_H, border=False, no_scrollbar=True,
                           no_scroll_with_mouse=True, always_use_window_padding=True):
         dpg.add_text("00:00:00:00", tag=TIME_TEXT_TAG, color=COLORS["timecode"],
-                     pos=(BAR_PAD[0] + 2, TIMECODE_Y))
+                     pos=(BAR_PAD[0] + scale.px(2), TIMECODE_Y))
         if dpg.does_alias_exist("timecode_font"):
             dpg.bind_item_font(TIME_TEXT_TAG, "timecode_font")
         with dpg.group(horizontal=True, tag=TRANSPORT_BUTTONS,
@@ -414,6 +419,7 @@ def create(playback=None, on_toggle_fullscreen=None):
 
 def _text_width(text, char_width=8.5):
     """Largeur d'un texte ; estimation tant que la police n'a pas encore été rendue."""
+    char_width = scale.pxf(char_width)
     try:
         size = dpg.get_text_size(text)
     except Exception:
@@ -423,11 +429,12 @@ def _text_width(text, char_width=8.5):
 
 def resize(width, height):
     global _panel, _available, _size, _scrub_px
-    _panel = (max(80, int(width)), max(80, int(height)))
+    _panel = (max(scale.px(80), int(width)), max(scale.px(80), int(height)))
     width, height = _panel
     header_h, margin = (0, 0) if _fullscreen else (HEADER_H, VIEWER_MARGIN)
-    viewer_h = max(40, height - header_h - SCRUB_H - TRANSPORT_H)
-    _available = (max(40, width - 2 * margin), max(40, viewer_h - 2 * margin))
+    least = scale.px(40)
+    viewer_h = max(least, height - header_h - SCRUB_H - TRANSPORT_H)
+    _available = (max(least, width - 2 * margin), max(least, viewer_h - 2 * margin))
     ratio = _editor.project.canvas_ratio if _editor else 16 / 9
     w = min(_available[0], _available[1] * ratio)
     _size = (max(1, round(w)), max(1, round(w / ratio)))
@@ -437,12 +444,13 @@ def resize(width, height):
     dpg.configure_item(CANVAS, width=_size[0], height=_size[1])
     dpg.configure_item(VIDEO_IMAGE_TAG, pmax=_size)
     # En-tête : qualité + fps alignés à droite.
-    right_w = QUALITY_W + FPS_W + 3 * ITEM_SPACING + _text_width("ips") + _text_width("Exporter") + 16
+    right_w = (QUALITY_W + FPS_W + 3 * ITEM_SPACING + _text_width("ips")
+               + _text_width("Exporter") + scale.px(16))
     dpg.configure_item(HEADER_RIGHT, pos=(max(0, int(width - BAR_PAD[0] - right_w)),
                                           BAR_PAD[1]))
     # Barre de progression sur toute la largeur.
     dpg.configure_item(SCRUBBER, width=width)
-    dpg.configure_item(SCRUB_TRACK, pmax=(width, SCRUB_H - 2))
+    dpg.configure_item(SCRUB_TRACK, pmax=(width, SCRUB_H - scale.px(2)))
     _scrub_px = None
     _sync_scrubber()
     # Transport : boutons centrés ; à droite, la durée totale puis le bouton plein écran.
@@ -543,12 +551,14 @@ def _rotation_handle(bounds, rotation):
     center = _bounds_center(bounds)
     edges = ((x + w / 2, y, 0, -1), (x + w / 2, y + h, 0, 1),
              (x + w, y + h / 2, 1, 0), (x, y + h / 2, -1, 0))
-    for distance in (22, -22):
+    for distance in (scale.pxf(22), scale.pxf(-22)):
         for ax, ay, dx, dy in edges:
             head = _rotate_point((ax + dx * distance / sw, ay + dy * distance / sh),
                                  center, rotation)
             radius = math.hypot((head[0] - center[0]) * sw, (head[1] - center[1]) * sh)
-            if 10 <= head[0] * sw <= sw - 10 and 10 <= head[1] * sh <= sh - 10 and radius >= 12:
+            margin = scale.pxf(10)
+            if (margin <= head[0] * sw <= sw - margin and margin <= head[1] * sh <= sh - margin
+                    and radius >= scale.pxf(12)):
                 return _rotate_point((ax, ay), center, rotation), head
     return None
 
@@ -580,7 +590,8 @@ def _draw_selection():
     dpg.draw_rectangle((0, 0), _size, color=COLORS["viewer_frame"], parent=OVERLAY)
     if empty:
         tw = _text_width(DROP_HINT, 7.5)
-        dpg.draw_text(((_size[0] - tw) / 2, _size[1] / 2 - 8), DROP_HINT, size=15,
+        dpg.draw_text(((_size[0] - tw) / 2, _size[1] / 2 - scale.pxf(8)), DROP_HINT,
+                      size=scale.px(15),
                       color=COLORS["label_muted"], parent=OVERLAY)
         return
     if _editor is None:
@@ -591,10 +602,10 @@ def _draw_selection():
     color = (245, 180, 60, 255) if crop else (80, 180, 255, 255)
     corners = _handles(bounds, False, rotation, corners_only=True).values()
     dpg.draw_polygon([(px * sw, py * sh) for px, py in corners],
-                     color=color, thickness=2, parent=OVERLAY)
+                     color=color, thickness=scale.pxf(2), parent=OVERLAY)
     for name, (hx, hy) in _handles(bounds, crop, rotation).items():
         edge_resize = not crop and name in _SIDE_HANDLES
-        size = 4 if edge_resize else 5
+        size = scale.pxf(4 if edge_resize else 5)
         fill = (140, 225, 250, 255) if edge_resize else color
         dpg.draw_rectangle((hx * sw - size, hy * sh - size), (hx * sw + size, hy * sh + size),
                            fill=fill, color=(255, 255, 255, 255), parent=OVERLAY,
@@ -602,8 +613,9 @@ def _draw_selection():
     handle = _rotation_handle(bounds, rotation) if can_rotate else None
     if handle is not None:
         (ax, ay), (hx, hy) = handle
-        dpg.draw_line((ax * sw, ay * sh), (hx * sw, hy * sh), color=color, parent=OVERLAY)
-        dpg.draw_circle((hx * sw, hy * sh), 6, fill=color, color=(255, 255, 255, 255),
+        dpg.draw_line((ax * sw, ay * sh), (hx * sw, hy * sh), color=color,
+                      thickness=scale.pxf(1), parent=OVERLAY)
+        dpg.draw_circle((hx * sw, hy * sh), scale.pxf(6), fill=color, color=(255, 255, 255, 255),
                         parent=OVERLAY, tag="preview_rotation_handle")
 
 
@@ -631,7 +643,7 @@ def _target_at(point):
             (math.hypot((point[0] - x) * _size[0], (point[1] - y) * _size[1]), name)
             for name, (x, y) in handles.items()
         )
-        if distance <= 9:
+        if distance <= scale.pxf(9):
             return selected, nearest
         # Les bords entiers se comportent comme leurs poignées centrales.
         x, y, w, h = bounds
@@ -644,7 +656,7 @@ def _target_at(point):
             edges.extend(((abs(px - x) * sw, "left"), (abs(px - x - w) * sw, "right")))
         if edges:
             distance, nearest = min(edges)
-            if distance <= 5:
+            if distance <= scale.pxf(5):
                 return selected, nearest
     for clip in reversed(clips):
         bounds = _bounds(clip)
@@ -727,7 +739,7 @@ def _drag():
             cx, cy = _bounds_center(bounds)
             sw, sh = _size
             dx, dy = (point[0] - cx) * sw, (point[1] - cy) * sh
-            if math.hypot(dx, dy) > 5:
+            if math.hypot(dx, dy) > scale.pxf(5):
                 initial = math.atan2((origin[1] - cy) * sh, (origin[0] - cx) * sw)
                 angle = original.rotation + math.degrees(math.atan2(dy, dx) - initial)
                 _editor.set_clip_orientation(rotation=round(angle, 1))

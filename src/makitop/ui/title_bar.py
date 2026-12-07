@@ -15,14 +15,14 @@ from collections.abc import Callable
 import dearpygui.dearpygui as dpg
 import numpy as np
 
-from makitop.ui import menu_bar, win32_window
+from makitop.ui import menu_bar, scale, win32_window
 from makitop.ui.assets.style import COLORS, LOGO
 from makitop.ui.layout import TITLE_BAR_HEIGHT
 from makitop.ui.panels.transport_icons import icon_rgba
 
 HEIGHT = TITLE_BAR_HEIGHT
-MIN_WIDTH = 1280  # en dessous, la barre de l'aperçu ne tient plus (voir layout.py)
-MIN_HEIGHT = 600
+MIN_WIDTH = scale.px(1280)  # en dessous, la barre de l'aperçu ne tient plus (voir layout.py)
+MIN_HEIGHT = scale.px(600)
 
 TAG = "title_bar"
 LOGO_BUTTON = "title_bar_logo"
@@ -45,19 +45,21 @@ MAX_HOVER_THEME = "title_bar_max_hover_theme"
 MAX_PRESSED_THEME = "title_bar_max_pressed_theme"
 LOGO_THEME = "title_bar_logo_theme"
 
-ICON_SIZE = 14
+ICON_SIZE = scale.px(14)
+_ICON_UNITS = 14  # unité de dessin des icônes : 1 = 1 px à 100 %
 NAMES = ("minimize", "maximize", "restore", "close")
-BUTTON_W = 46
-BUTTON_H = 30
-LOGO_SIZE = 20
-EDGE = 6  # largeur (px) de la zone de redimensionnement le long des bords
-_TEXT_H = 16
+BUTTON_W = scale.px(46)
+BUTTON_H = scale.px(30)
+LOGO_SIZE = scale.px(20)
+EDGE = scale.px(6)  # largeur (px) de la zone de redimensionnement le long des bords
+_TEXT_H = scale.px(16)  # taille de la police par défaut (main_window.setup_fonts)
 
 _on_close: Callable[[], None] | None = None
 _hwnd: int | None = None
 _title = ""
 _width = 0
 _height = 0
+_inset = 0  # marge hors de l'écran, fenêtre agrandie (voir win32_window.maximized_inset)
 _visible = True
 _maximized = False  # hors Windows seulement ; sinon Windows fait foi (is_zoomed)
 _restore: tuple[int, int, int, int] | None = None  # (x, y, largeur, hauteur) avant agrandir
@@ -85,7 +87,7 @@ def _box(px, py, x0, y0, x1, y1):
 
 def _mask(name, x, y):
     """Forme de l'icône ; on travaille en pixels (0 à 14) pour des traits de 1 px nets."""
-    px, py = x * ICON_SIZE, y * ICON_SIZE
+    px, py = x * _ICON_UNITS, y * _ICON_UNITS
     if name == "minimize":
         return _box(px, py, 2, 7, 12, 8)
     if name == "maximize":
@@ -99,7 +101,7 @@ def _mask(name, x, y):
         inside = _box(px, py, 2.5, 2.5, 11.5, 11.5)
         # Seuil 1.1 et non 1 : les échantillons tombent pile sur 1, et l'arrondi flottant
         # rendrait la croix dissymétrique.
-        return inside & ((np.abs(px - py) < 1.1) | (np.abs(px + py - ICON_SIZE) < 1.1))
+        return inside & ((np.abs(px - py) < 1.1) | (np.abs(px + py - _ICON_UNITS) < 1.1))
     raise KeyError(name)
 
 
@@ -182,20 +184,20 @@ def _themes() -> None:
         dpg.add_theme_style(dpg.mvStyleVar_WindowBorderSize, 0)
         dpg.add_theme_style(dpg.mvStyleVar_WindowMinSize, 1, 1)
         # Hauteur de la barre de menus = police + 2 × FramePadding.y = 36 px.
-        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 8, (HEIGHT - _TEXT_H) // 2)
-        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 0)
+        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, scale.px(8), (HEIGHT - _TEXT_H) // 2)
+        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, scale.px(8), 0)
     # Les menus déroulants retrouvent des marges normales.
     with dpg.theme(tag=POPUP_THEME), dpg.theme_component(dpg.mvAll):
-        dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, 8, 8)
-        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 4)
-        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 6)
-        dpg.add_theme_style(dpg.mvStyleVar_PopupRounding, 6)
+        dpg.add_theme_style(dpg.mvStyleVar_WindowPadding, scale.px(8), scale.px(8))
+        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, scale.px(6), scale.px(4))
+        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, scale.px(8), scale.px(6))
+        dpg.add_theme_style(dpg.mvStyleVar_PopupRounding, scale.px(6))
         dpg.add_theme_style(dpg.mvStyleVar_PopupBorderSize, 1)
     with dpg.theme(tag=LOGO_THEME), dpg.theme_component(dpg.mvImageButton):
         for color in (dpg.mvThemeCol_Button, dpg.mvThemeCol_ButtonHovered,
                       dpg.mvThemeCol_ButtonActive):
             dpg.add_theme_color(color, (0, 0, 0, 0))
-        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 10, (HEIGHT - LOGO_SIZE) // 2)
+        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, scale.px(10), (HEIGHT - LOGO_SIZE) // 2)
     for tag, idle, hovered, active in (
         (BUTTON_THEME, (0, 0, 0, 0), COLORS["section_hover"], COLORS["accent"]),
         (CLOSE_THEME, (0, 0, 0, 0), COLORS["danger_hover"], COLORS["danger"]),
@@ -208,7 +210,7 @@ def _themes() -> None:
             dpg.add_theme_color(dpg.mvThemeCol_Button, idle)
             dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, hovered)
             dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, active)
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 6)
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, scale.px(6))
             dpg.add_theme_style(dpg.mvStyleVar_FramePadding, pad_x, pad_y)
 
 
@@ -315,12 +317,18 @@ def _finish_leaving_fullscreen() -> None:
     _sync_maximize_button()
 
 
-def resize(width: int, height: int) -> None:
-    global _width, _height
-    _width, _height = width, height
+def inset() -> int:
+    """Marge à laisser vide tout autour de l'interface (fenêtre agrandie sous Windows)."""
+    return win32_window.maximized_inset(_hwnd) if _native else 0
+
+
+def resize(width: int, height: int, inset: int = 0) -> None:
+    """`width` et `height` : partie visible de la fenêtre, décalée de `inset`."""
+    global _width, _height, _inset
+    _width, _height, _inset = width, height, inset
     if not dpg.does_item_exist(TAG):
         return
-    dpg.configure_item(TAG, width=width)
+    dpg.configure_item(TAG, width=width, pos=(inset, inset))
     dpg.configure_item(BUTTONS, pos=(width - 3 * BUTTON_W, (HEIGHT - BUTTON_H) // 2))
     _place_title()
     _update_caption()
@@ -330,8 +338,8 @@ def resize(width: int, height: int) -> None:
 
 def _place_title() -> None:
     size = dpg.get_text_size(_title) if dpg.is_viewport_ok() else None
-    text_w = size[0] if size else len(_title) * 7
-    left = _content_left() + 24
+    text_w = size[0] if size else len(_title) * scale.px(7)
+    left = _content_left() - _inset + scale.px(24)
     x = max(left, (_width - text_w) // 2)
     # y = 0 : dans une barre de menus, ImGui centre déjà le texte (AlignTextToFramePadding).
     dpg.configure_item(TITLE_TEXT, pos=(int(x), 0))
@@ -350,13 +358,14 @@ def _content_left() -> int:
 def _update_caption() -> None:
     """Mémorise la partie libre de la barre pour `_zone`, appelée par Windows."""
     global _caption
-    _caption = (int(_content_left()), _width - 3 * BUTTON_W)
+    _caption = (int(_content_left()) - _inset, _width - 3 * BUTTON_W)
 
 
 def _zone(x: int, y: int) -> str | None:
     """Ce qu'il y a sous un point (coordonnées clientes) : "maximize" (bouton agrandir),
     "caption" (partie libre de la barre) ou None. Appelée par Windows au survol : ne lit
     que des variables, sans appeler Dear PyGui."""
+    x, y = x - _inset, y - _inset
     if not _visible or not 0 <= y < HEIGHT:
         return None
     max_left = _width - 2 * BUTTON_W
@@ -395,9 +404,10 @@ def _draw_grip() -> None:
     if not _visible or is_maximized() or not _width:
         return
     color = (*COLORS["label_muted"][:3], 150)
-    for offset in (4, 8, 12):
-        dpg.draw_line((_width - offset, _height - 2), (_width - 2, _height - offset),
-                      color=color, thickness=1, parent=GRIP)
+    edge = scale.px(2)
+    for offset in (scale.px(4), scale.px(8), scale.px(12)):
+        dpg.draw_line((_width - offset, _height - edge), (_width - edge, _height - offset),
+                      color=color, thickness=scale.px(1), parent=GRIP)
 
 
 # --- Boutons ---------------------------------------------------------------------------

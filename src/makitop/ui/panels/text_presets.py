@@ -11,6 +11,7 @@ from makitop.model.text import FONTS, PRESETS
 from makitop.ui.assets.style import COLORS
 from makitop.ui.panels import catalog_grid
 from makitop.ui.panels.catalog_grid import THUMB_H, THUMB_W
+from makitop.ui.scale import SCALE, px
 
 REGISTRY = "text_preset_texture_registry"
 _GHOST_TAG = "text_preset_drag_ghost"
@@ -52,13 +53,14 @@ def tick() -> None:
                 break
     if btn and _drag_candidate and not _drag_active and _drag_start_pos:
         pos = dpg.get_mouse_pos(local=False)
-        if abs(pos[0] - _drag_start_pos[0]) > 5 or abs(pos[1] - _drag_start_pos[1]) > 5:
+        moved = px(5)
+        if abs(pos[0] - _drag_start_pos[0]) > moved or abs(pos[1] - _drag_start_pos[1]) > moved:
             _drag_active = True
             _dragging_text = _drag_candidate
     if _drag_active and _dragging_text and dpg.does_item_exist(_GHOST_TAG):
         pos = dpg.get_mouse_pos(local=False)
         dpg.set_value(_GHOST_TEXT_TAG, PRESETS[_dragging_text].label)
-        dpg.configure_item(_GHOST_TAG, pos=(int(pos[0]) + 16, int(pos[1]) + 16), show=True)
+        dpg.configure_item(_GHOST_TAG, pos=(int(pos[0]) + px(16), int(pos[1]) + px(16)), show=True)
         dpg.focus_item(_GHOST_TAG)
     elif dpg.does_item_exist(_GHOST_TAG):
         dpg.configure_item(_GHOST_TAG, show=False)
@@ -75,6 +77,8 @@ GROUPS = {
 }
 
 _SCALE = 3
+# Dessin sur-échantillonné, en coordonnées de la vignette à 100 % (84 × 47).
+_DRAW = _SCALE * SCALE if SCALE != 1 else _SCALE
 _ACCENT = (188, 161, 245)
 _MUTED = (148, 150, 187)
 # Position, texte, taille et point d'ancrage sur la vignette.
@@ -117,17 +121,17 @@ def thumbnail(kind: str) -> np.ndarray:
     draw = ImageDraw.Draw(image)
 
     def coords(*values):
-        return tuple(value * _SCALE for value in values)
+        return tuple(value * _DRAW for value in values)
 
     def line(x0, y0, x1, y1, color):
-        draw.line(coords(x0, y0, x1, y1), fill=color, width=_SCALE)
+        draw.line(coords(x0, y0, x1, y1), fill=color, width=round(_DRAW))
 
     draw.rounded_rectangle(
-        (0, 0, image.width - 1, image.height - 1), radius=6 * _SCALE,
-        fill=(28, 27, 56), outline=(68, 60, 106), width=_SCALE,
+        (0, 0, image.width - 1, image.height - 1), radius=6 * _DRAW,
+        fill=(28, 27, 56), outline=(68, 60, 106), width=round(_DRAW),
     )
     if kind == "subtitle":
-        draw.rounded_rectangle(coords(22, 27, 62, 42), radius=3 * _SCALE,
+        draw.rounded_rectangle(coords(22, 27, 62, 42), radius=3 * _DRAW,
                                fill=(58, 45, 93))
     if kind == "lower_third":
         line(10, 23, 10, 40, _ACCENT)
@@ -136,7 +140,7 @@ def thumbnail(kind: str) -> np.ndarray:
     for x, y, end in _LINES.get(kind, ()):
         line(x, y, end, y, _MUTED)
     for x, y, text, size, anchor in _GLYPHS[kind]:
-        draw.text(coords(x, y), text, font=load_font(style.font, size * _SCALE, style.bold),
+        draw.text(coords(x, y), text, font=load_font(style.font, round(size * _DRAW), style.bold),
                   anchor=anchor, fill=style.color)
     pixels = np.asarray(image.resize((THUMB_W, THUMB_H), Image.Resampling.LANCZOS),
                         dtype=np.float32)
