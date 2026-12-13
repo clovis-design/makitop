@@ -792,7 +792,8 @@ def tick() -> None:
                     if _on_select is not None:
                         _on_select(clip)
             elif (kf_hit := _in_keyframe_area(local_x, local_y)):
-                if _on_key_add is not None:
+                if (_on_key_add is not None
+                        and dpg.is_mouse_button_double_clicked(dpg.mvMouseButton_Left)):
                     _on_key_add(kf_hit[0], kf_hit[1])
             elif (_gap_icon_bbox is not None and _gap_pending is not None
                   and _gap_icon_bbox[0] <= local_x <= _gap_icon_bbox[2]
