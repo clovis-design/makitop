@@ -31,6 +31,11 @@ _STATIC_LAYER = "timeline_static_layer"
 _GHOST_LAYER = "timeline_ghost_layer"
 _PLAYHEAD_LAYER = "timeline_playhead_layer"
 _CURSOR_LAYER = "timeline_cursor_layer"
+_RULER_TAG = "timeline_ruler_panel"
+_RULER_DRAWLIST_TAG = "timeline_ruler_drawlist"
+_RULER_STATIC_LAYER = "timeline_ruler_static_layer"
+_LEFT_COL_TAG = "timeline_left_col"
+_RIGHT_COL_TAG = "timeline_right_col"
 
 # ── Dimensions ────────────────────────────────────────────────────────────────
 _HEADER_W = px(130) # largeur colonne labels (gauche, fixe)
@@ -213,38 +218,53 @@ def create() -> None:
 
         # ── Zone principale : labels (fixe) + timeline (scrollable) ───────────
         with dpg.group(horizontal=True, tag=_MAIN_GROUP_TAG):
-            with dpg.child_window(
-                tag=_HEADERS_TAG,
-                width=_HEADER_W,
-                height=-1,
-                border=False,
-                no_scrollbar=True,
-                no_scroll_with_mouse=True,
-            ):
-                dpg.add_spacer(height=_RULER_H)
-                dpg.add_text("Vidéo", indent=px(8))
+            # Colonne gauche : spacer règle (fixe) + entêtes de pistes (scroll vertical)
+            with dpg.group(tag=_LEFT_COL_TAG):
+                with dpg.child_window(width=_HEADER_W, height=_RULER_H,
+                                      border=False, no_scrollbar=True, no_scroll_with_mouse=True):
+                    pass
+                with dpg.child_window(
+                    tag=_HEADERS_TAG,
+                    width=_HEADER_W,
+                    height=-1,
+                    border=False,
+                    no_scrollbar=True,
+                    no_scroll_with_mouse=True,
+                ):
+                    pass
 
-            with dpg.child_window(
-                tag=_SCROLL_TAG,
-                width=-1,
-                height=-1,
-                horizontal_scrollbar=True,
-                border=False,
-            ):
-                dpg.add_drawlist(
-                    tag=_DRAWLIST_TAG,
-                    width=_MIN_CONTENT_W,
-                    height=_content_height(),
-                )
-                dpg.add_draw_layer(tag=_STATIC_LAYER, parent=_DRAWLIST_TAG)
-                dpg.add_draw_layer(tag=_GHOST_LAYER, parent=_DRAWLIST_TAG)
-                dpg.add_draw_layer(tag=_PLAYHEAD_LAYER, parent=_DRAWLIST_TAG)
-                dpg.add_draw_layer(tag=_CURSOR_LAYER, parent=_DRAWLIST_TAG)
+            # Colonne droite : règle (fixe) + clips (scroll horizontal + vertical)
+            with dpg.group(tag=_RIGHT_COL_TAG):
+                with dpg.child_window(tag=_RULER_TAG, width=-1, height=_RULER_H,
+                                      border=False, no_scrollbar=True, no_scroll_with_mouse=True):
+                    dpg.add_drawlist(tag=_RULER_DRAWLIST_TAG,
+                                     width=_MIN_CONTENT_W, height=_RULER_H)
+                    dpg.add_draw_layer(tag=_RULER_STATIC_LAYER, parent=_RULER_DRAWLIST_TAG)
+                with dpg.child_window(
+                    tag=_SCROLL_TAG,
+                    width=-1,
+                    height=-1,
+                    horizontal_scrollbar=True,
+                    border=False,
+                ):
+                    dpg.add_drawlist(
+                        tag=_DRAWLIST_TAG,
+                        width=_MIN_CONTENT_W,
+                        height=_content_height(),
+                    )
+                    dpg.add_draw_layer(tag=_STATIC_LAYER, parent=_DRAWLIST_TAG)
+                    dpg.add_draw_layer(tag=_GHOST_LAYER, parent=_DRAWLIST_TAG)
+                    dpg.add_draw_layer(tag=_PLAYHEAD_LAYER, parent=_DRAWLIST_TAG)
+                    dpg.add_draw_layer(tag=_CURSOR_LAYER, parent=_DRAWLIST_TAG)
 
     with dpg.theme() as headers_theme, dpg.theme_component(dpg.mvAll):
         dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(8), 0)
     dpg.bind_item_theme(_HEADERS_TAG, headers_theme)
     dpg.bind_item_theme(_TOOLBAR_TAG, _TOOLBAR_THEME)
+    with dpg.theme() as col_theme, dpg.theme_component(dpg.mvAll):
+        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 0, 0)
+    dpg.bind_item_theme(_LEFT_COL_TAG, col_theme)
+    dpg.bind_item_theme(_RIGHT_COL_TAG, col_theme)
     dpg.bind_item_handler_registry(TAG, _HANDLER_TAG)
 
 
@@ -590,6 +610,9 @@ def tick() -> None:
     scroll_y = dpg.get_y_scroll(_SCROLL_TAG)
     if dpg.get_y_scroll(_HEADERS_TAG) != scroll_y:
         dpg.set_y_scroll(_HEADERS_TAG, scroll_y)
+    scroll_x = dpg.get_x_scroll(_SCROLL_TAG)
+    if dpg.does_item_exist(_RULER_TAG) and dpg.get_x_scroll(_RULER_TAG) != scroll_x:
+        dpg.set_x_scroll(_RULER_TAG, scroll_x)
 
     hovered = dpg.is_item_hovered(_DRAWLIST_TAG)
     if _transition_drag is not None:
@@ -997,7 +1020,7 @@ def toggle_keyframes() -> None:
 # ── Taille ────────────────────────────────────────────────────────────────────
 
 def _content_height() -> int:
-    tracks_h = _RULER_H + (sum(_row_height(i) for i in range(len(_tracks))) or _TRACK_H)
+    tracks_h = sum(_row_height(i) for i in range(len(_tracks))) or _TRACK_H
     if dpg.does_item_exist(_SCROLL_TAG):
         visible_h = dpg.get_item_rect_size(_SCROLL_TAG)[1]
         return max(tracks_h, visible_h)
@@ -1038,11 +1061,11 @@ def _row_height(row_idx):
 
 
 def _row_top(row_idx):
-    return _RULER_H + sum(_row_height(i) for i in range(row_idx))
+    return sum(_row_height(i) for i in range(row_idx))
 
 
 def _row_at(y):
-    top = _RULER_H
+    top = 0
     for i in range(len(_tracks)):
         top += _row_height(i)
         if y < top:
@@ -1156,20 +1179,24 @@ def _redraw() -> None:
     _update_headers()
     w = _content_width()
     dpg.configure_item(_DRAWLIST_TAG, width=w, height=_content_height())
-    _draw_ruler(w)
+    if dpg.does_item_exist(_RULER_STATIC_LAYER):
+        dpg.delete_item(_RULER_STATIC_LAYER, children_only=True)
+        dpg.configure_item(_RULER_DRAWLIST_TAG, width=w)
+        _draw_ruler(w)
     if _tracks:
         _draw_clips()
     _redraw_playhead()
 
 
 def _redraw_static_only() -> None:
-    """Redessine règle + clips sans reconstruire les headers."""
+    """Redessine les clips sans reconstruire les headers ni la règle."""
     if not dpg.does_item_exist(_STATIC_LAYER) or not _all_clips():
         return
     dpg.delete_item(_STATIC_LAYER, children_only=True)
     w = _content_width()
     dpg.configure_item(_DRAWLIST_TAG, width=w, height=_content_height())
-    _draw_ruler(w)
+    if dpg.does_item_exist(_RULER_DRAWLIST_TAG):
+        dpg.configure_item(_RULER_DRAWLIST_TAG, width=w)
     _draw_clips()
 
 
@@ -1184,7 +1211,6 @@ def _update_headers() -> None:
     if not dpg.does_item_exist(_HEADERS_TAG):
         return
     dpg.delete_item(_HEADERS_TAG, children_only=True)
-    dpg.add_spacer(height=_RULER_H, parent=_HEADERS_TAG)
     for i, row in enumerate(_tracks):
         with dpg.child_window(
             height=_row_height(i),
@@ -1384,7 +1410,7 @@ def _draw_drag_ghost(target_row: int, new_start: float, incompatible: bool = Fal
     if snap_x is not None:
         total_h = _content_height()
         dpg.draw_line(
-            (snap_x, _RULER_H), (snap_x, total_h),
+            (snap_x, 0), (snap_x, total_h),
             color=(255, 255, 255, 180),
             thickness=px(1),
             parent=_GHOST_LAYER,
@@ -1468,7 +1494,7 @@ def _draw_ruler(total_w: int) -> None:
         (0, 0), (total_w, _RULER_H),
         fill=_COLOR_RULER_BG,
         color=(0, 0, 0, 0),
-        parent=_STATIC_LAYER,
+        parent=_RULER_STATIC_LAYER,
     )
     if _px_per_sec >= pxf(50):
         minor_step, major_step = 1, 5
@@ -1486,7 +1512,7 @@ def _draw_ruler(total_w: int) -> None:
         dpg.draw_line(
             (x, _RULER_H - tick_h), (x, _RULER_H),
             color=_COLOR_TICK,
-            parent=_STATIC_LAYER,
+            parent=_RULER_STATIC_LAYER,
         )
         if is_major:
             dpg.draw_text(
@@ -1494,7 +1520,7 @@ def _draw_ruler(total_w: int) -> None:
                 _format_time(s),
                 color=_COLOR_TICK_LABEL,
                 size=px(11),
-                parent=_STATIC_LAYER,
+                parent=_RULER_STATIC_LAYER,
             )
         s += minor_step
 
