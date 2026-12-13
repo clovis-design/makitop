@@ -15,6 +15,7 @@ from makitop.application.projects import ProjectSession
 from makitop.storage.project_file import EXTENSION, ProjectFileError
 from makitop.ui.dialogs import message, missing_media, unsaved_changes
 from makitop.ui.dialogs.file_dialogs import chosen_path
+from makitop.ui.scale import px
 
 OPEN_DIALOG_TAG = "open_project_dialog"
 SAVE_DIALOG_TAG = "save_project_dialog"
@@ -42,8 +43,8 @@ def create(session: ProjectSession) -> None:
         modal=True,
         default_filename="",
         file_count=1,
-        width=700,
-        height=450,
+        width=px(700),
+        height=px(450),
         callback=lambda _, app_data: _on_path_chosen(app_data, open_path),
     ):
         dpg.add_file_extension(_FILTER)
@@ -55,8 +56,8 @@ def create(session: ProjectSession) -> None:
         modal=True,
         default_filename="",
         file_count=1,
-        width=700,
-        height=450,
+        width=px(700),
+        height=px(450),
         callback=lambda _, app_data: _on_path_chosen(app_data, save_as),
         cancel_callback=_on_save_cancelled,
     ):

@@ -13,7 +13,16 @@ from makitop.application.projects import ProjectSession
 from makitop.application.timeline_playback import TimelinePlaybackController
 from makitop.model.media import Media
 from makitop.storage.recent import RecentProjects, config_dir
-from makitop.ui import home, main_window, menu_bar, screens, shortcuts, title_bar, win32_window
+from makitop.ui import (
+    home,
+    main_window,
+    menu_bar,
+    scale,
+    screens,
+    shortcuts,
+    title_bar,
+    win32_window,
+)
 from makitop.ui.assets.style import COLORS, LOGO
 from makitop.ui.dialogs import import_media, message, project_file, unsaved_changes
 from makitop.ui.dialogs.export_video import ExportDialog
@@ -25,8 +34,8 @@ from makitop.ui.panels import timeline as timeline_panel
 from makitop.ui.panels import transitions as transitions_panel
 
 TITLE = f"Makitop {__version__}"
-DEFAULT_WIDTH = 1660
-DEFAULT_HEIGHT = 800
+DEFAULT_WIDTH = scale.px(1660)
+DEFAULT_HEIGHT = scale.px(800)
 MENU_RECENT_COUNT = 10
 
 log = logging.getLogger(__name__)
@@ -93,6 +102,7 @@ def main() -> None:
     export_dialog = None
     try:
         dpg.configure_app(manual_callback_management=True)
+        scale.apply_base_style()
         export_dialog = ExportDialog(session, executor)
         main_window.build(
             actions={
@@ -112,7 +122,12 @@ def main() -> None:
             on_add_text=on_add_text,
             on_close=project_file.quit_app,
         )
-        home.create(on_new=project_file.new_project, on_open=project_file.open_dialog)
+        def remove_recent(path) -> None:
+            session.recent.remove(path)
+            _refresh_title_and_projects(session)
+
+        home.create(on_new=project_file.new_project, on_open=project_file.open_dialog,
+                    on_remove=remove_recent, executor=executor)
         import_media.create(on_files_selected=importer.import_files)
 
         _SEEK_STEP = 5.0
@@ -220,6 +235,8 @@ def main() -> None:
         while dpg.is_dearpygui_running():
             dpg.run_callbacks(dpg.get_callback_queue())
             title_bar.tick()
+            if screens.home_shown():
+                home.tick()
 
             current_time = playback_controller.current_time()
             editor.sync_playhead()

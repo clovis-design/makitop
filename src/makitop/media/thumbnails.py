@@ -15,15 +15,16 @@ THUMB_H = 90
 _PLACEHOLDER_COLOR = (0.15, 0.15, 0.18, 1.0)  # gris foncé RGBA
 
 
-def generate(media: Media) -> list[float]:
+def generate(media: Media, at: float = 0.0) -> list[float]:
+    """Miniature du média ; pour une vidéo, image affichée à l'instant `at` (secondes)."""
     if media.kind is MediaKind.VIDEO:
-        return _from_video(media.path)
+        return _from_video(media.path, at)
     if media.kind is MediaKind.IMAGE:
         return _from_image(media.path)
     return _placeholder()
 
 
-def _from_video(path: Path) -> list[float]:
+def _from_video(path: Path, at: float = 0.0) -> list[float]:
     try:
         with av.open(str(path)) as container:
             stream = next(
@@ -36,8 +37,12 @@ def _from_video(path: Path) -> list[float]:
             )
             if stream is None:
                 return _placeholder()
+            if at > 0 and stream.time_base:
+                # Saute à l'image clé précédente, puis décode jusqu'à l'instant voulu.
+                container.seek(int(at / stream.time_base), stream=stream)
             for frame in container.decode(stream):
-                return _pil_to_texture(frame.to_image())
+                if frame.time is None or frame.time + 1e-3 >= at:
+                    return _pil_to_texture(frame.to_image())
     except Exception:
         pass
     return _placeholder()

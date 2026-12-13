@@ -165,3 +165,18 @@ def test_text_input_active_blocks_single_key_shortcuts(editor, monkeypatch):
     search = dpg.get_alias_id("media_search_input")
     monkeypatch.setattr(dpg, "is_item_active", lambda item: item == search)
     assert shortcuts.text_input_active()
+
+
+def test_aucune_zone_du_panneau_ne_defile():
+    """Ni barre de défilement ni molette : le panneau preview ne bouge jamais."""
+    dpg.create_context()
+    try:
+        preview.create_video_texture()
+        with dpg.window():
+            preview.create()
+        zones = [preview.TAG, preview.HEADER, preview.VIEWER, preview.TRANSPORT]
+        for zone in zones:
+            config = dpg.get_item_configuration(zone)
+            assert config["no_scrollbar"] and config["no_scroll_with_mouse"], zone
+    finally:
+        dpg.destroy_context()

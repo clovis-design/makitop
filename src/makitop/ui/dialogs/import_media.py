@@ -6,12 +6,13 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 
 from makitop.media.probe import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
+from makitop.ui.scale import px
 
 DIALOG_TAG = "import_media_dialog"
 ERRORS_TAG = "import_media_errors"
 ERRORS_LIST_TAG = "import_media_errors_list"
-ERRORS_WIDTH = 450
-ERRORS_HEIGHT = 110
+ERRORS_WIDTH = px(450)
+ERRORS_HEIGHT = px(110)
 
 _FILTERS: list[tuple[str, frozenset[str]]] = [
     ("Tous les médias", VIDEO_EXTENSIONS | AUDIO_EXTENSIONS | IMAGE_EXTENSIONS),
@@ -39,8 +40,8 @@ def create(on_files_selected: Callable[[list[Path]], None]) -> None:
         modal=True,
         default_filename="",
         file_count=0,  # 0 = sélection multiple sans limite
-        width=700,
-        height=450,
+        width=px(700),
+        height=px(450),
         callback=on_ok,
     ):
         for label, extensions in _FILTERS:
@@ -83,7 +84,7 @@ def show_error(path: Path, message: str) -> None:
 
 
 def _add_error(message: str) -> None:
-    dpg.add_text(message, parent=ERRORS_LIST_TAG, wrap=ERRORS_WIDTH - 30)
+    dpg.add_text(message, parent=ERRORS_LIST_TAG, wrap=ERRORS_WIDTH - px(30))
     if not dpg.is_item_shown(ERRORS_TAG):
         _center(ERRORS_TAG, ERRORS_WIDTH, ERRORS_HEIGHT)
         dpg.show_item(ERRORS_TAG)

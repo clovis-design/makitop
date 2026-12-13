@@ -2,7 +2,9 @@
 
 import dearpygui.dearpygui as dpg
 
-THUMB_W, THUMB_H = 84, 47
+from makitop.ui.scale import px
+
+THUMB_W, THUMB_H = px(84), px(47)
 COLUMNS = 3
 TILE_THEME = "catalog_tile_theme"
 
@@ -15,15 +17,15 @@ def load_theme() -> None:
             dpg.add_theme_color(dpg.mvThemeCol_Button, (0, 0, 0, 0))
             dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (60, 120, 175, 255))
             dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (40, 100, 155, 255))
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 2, 2)
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 6)
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(2), px(2))
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(6))
         with dpg.theme_component(dpg.mvAll):
-            dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 2)
+            dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(8), px(2))
 
 
 def section(title, kinds, add_tile) -> None:
     load_theme()
-    dpg.add_spacer(height=4)
+    dpg.add_spacer(height=px(4))
     dpg.add_text(title)
     with dpg.table(header_row=False) as table:
         for _ in range(COLUMNS):

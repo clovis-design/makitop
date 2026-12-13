@@ -3,7 +3,10 @@
 import dearpygui.dearpygui as dpg
 import numpy as np
 
-ICON_SIZE = 16
+from makitop.ui.scale import px
+
+# Dessinée directement à la taille réelle à l'écran : l'icône reste nette (voir ui/scale.py).
+ICON_SIZE = px(16)
 COLOR = (205, 205, 210)
 NAMES = ("start", "stop", "play", "pause", "end", "fullscreen", "exit_fullscreen")
 REGISTRY = "transport_texture_registry"

@@ -23,6 +23,7 @@ from makitop.model.transitions import CATALOG as TRANSITIONS
 from makitop.model.transitions import MAX_DURATION, MIN_DURATION
 from makitop.ui.assets.style import COLORS
 from makitop.ui.panels import inspector_icons
+from makitop.ui.scale import px
 
 TAG = "properties_panel"
 TABS = "clip_tabs"
@@ -64,8 +65,8 @@ _PRIMARY_KEYS = {
     "clip_zoom": "zoom", "clip_pos_x": "x", "clip_pos_y": "y", "clip_volume": "volume",
     **{f"clip_text_{field}": field for field, _ in _TEXT_BOX_FIELDS},
 }
-_LABEL_W = 92
-_ICON_PAD = 5
+_LABEL_W = px(92)
+_ICON_PAD = px(5)
 _editor = None
 _on_error = None
 # (clip, suite des effets) affichée : la liste n'est reconstruite que si elle change,
@@ -102,7 +103,7 @@ def create() -> None:
         if dpg.does_alias_exist("small_text_font"):
             dpg.bind_item_font("clip_subtitle", "small_text_font")
         with dpg.group(tag="clip_properties", show=False):
-            dpg.add_spacer(height=2)
+            dpg.add_spacer(height=px(2))
             with dpg.tab_bar(tag=TABS):
                 with dpg.tab(label="Vidéo", tag=TAB_VIDEO):
                     _video_tab()
@@ -116,8 +117,8 @@ def create() -> None:
                     _text_tab()
                 with dpg.tab(label="Images clés", tag=TAB_KEYFRAMES):
                     _keyframes_tab()
-            dpg.add_spacer(height=4)
-            dpg.add_button(label="Supprimer le calque", tag="clip_remove", width=-1, height=26,
+            dpg.add_spacer(height=px(4))
+            dpg.add_button(label="Supprimer le calque", tag="clip_remove", width=-1, height=px(26),
                            callback=lambda: _action("remove_selected"))
             dpg.bind_item_theme("clip_remove", DANGER_THEME)
     dpg.bind_item_theme(TAG, PANEL_THEME)
@@ -239,7 +240,7 @@ def apply_transition(kind):
 
 def _text_tab() -> None:
     with _section("text_content", "Contenu"):
-        dpg.add_input_text(tag=TEXT_CONTENT, width=-1, height=86, multiline=True,
+        dpg.add_input_text(tag=TEXT_CONTENT, width=-1, height=px(86), multiline=True,
                            callback=_text_changed)
     with _section("text_style", "Style"), _rows():
         with _row("Police"):
@@ -289,7 +290,7 @@ def _keyframes_tab() -> None:
                  color=COLORS["label_muted"])
     dpg.add_text("pour poser une clé sur la propriété souhaitée.",
                  color=COLORS["label_muted"])
-    dpg.add_spacer(height=3)
+    dpg.add_spacer(height=px(3))
     with _section("kf_props", "Propriétés animées"), _rows():
         for name in GEOMETRY_PROPERTIES:
             with _row(PROPERTIES[name][0], tag=f"keyframe_row_{name}"):
@@ -302,7 +303,7 @@ def _keyframes_tab() -> None:
         with dpg.group(horizontal=True):
             dpg.add_button(label="◀ Préc.", callback=lambda: _action("adjacent_keyframe", -1))
             dpg.add_button(label="Suiv. ▶", callback=lambda: _action("adjacent_keyframe", 1))
-        dpg.add_spacer(height=4)
+        dpg.add_spacer(height=px(4))
         dpg.add_text("Sélectionnez une clé sur la timeline.", tag="keyframe_selected",
                      wrap=0, color=COLORS["label_muted"])
         with dpg.group(tag="keyframe_edit", show=False):
@@ -337,9 +338,9 @@ def _section(key, title, on_reset=None, icon="reset"):
             dpg.add_image_button(inspector_icons.texture_tag(icon), tag=reset_tag,
                                  callback=lambda: None if _is_locked(reset_tag) else on_reset())
     dpg.bind_item_theme(header, HEADER_THEME)
-    with dpg.group(tag=_content_tag(key), show=is_open, indent=4):
+    with dpg.group(tag=_content_tag(key), show=is_open, indent=px(4)):
         yield
-    dpg.add_spacer(height=3)
+    dpg.add_spacer(height=px(3))
 
 
 @contextmanager
@@ -396,11 +397,11 @@ def _themes() -> None:
         return
     with dpg.theme(tag=PANEL_THEME):
         with dpg.theme_component(dpg.mvAll):
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 3)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 3)
-            dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 6, 4)
-            dpg.add_theme_style(dpg.mvStyleVar_CellPadding, 4, 2)
-            dpg.add_theme_style(dpg.mvStyleVar_TabRounding, 3)
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(3))
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(6), px(3))
+            dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(6), px(4))
+            dpg.add_theme_style(dpg.mvStyleVar_CellPadding, px(4), px(2))
+            dpg.add_theme_style(dpg.mvStyleVar_TabRounding, px(3))
             dpg.add_theme_color(dpg.mvThemeCol_FrameBg, COLORS["field_bg"])
             dpg.add_theme_color(dpg.mvThemeCol_FrameBgHovered, COLORS["field_hover"])
             dpg.add_theme_color(dpg.mvThemeCol_FrameBgActive, COLORS["field_hover"])
@@ -424,7 +425,7 @@ def _themes() -> None:
             dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["section_hover"])
         with dpg.theme_component(dpg.mvAll):
             dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 0)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 4)
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(6), px(4))
             dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0, 0.5)
             dpg.add_theme_color(dpg.mvThemeCol_Button, COLORS["section_header"])
             dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, COLORS["section_hover"])
@@ -615,7 +616,7 @@ def _open_animated_value(sender, app_data, control):
 
 
 def _key_button(name):
-    dpg.add_button(label="◇", tag=f"keyframe_add_{name}", width=30, user_data=name,
+    dpg.add_button(label="◇", tag=f"keyframe_add_{name}", width=px(30), user_data=name,
                    callback=lambda s, v, p: _action("toggle_keyframe", p))
     with dpg.tooltip(f"keyframe_add_{name}"):
         dpg.add_text("", tag=f"keyframe_hint_{name}")

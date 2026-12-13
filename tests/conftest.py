@@ -1,5 +1,10 @@
 """Petits médias générés à la volée (rien de binaire dans le dépôt)."""
 
+import os
+
+# Interface à 100 % quel que soit l'écran : les tests vérifient des tailles en pixels.
+os.environ["MAKITOP_UI_SCALE"] = "1"
+
 from fractions import Fraction
 from pathlib import Path
 
