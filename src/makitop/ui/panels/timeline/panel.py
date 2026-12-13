@@ -35,6 +35,7 @@ _CURSOR_LAYER = "timeline_cursor_layer"
 _RULER_TAG = "timeline_ruler_panel"
 _RULER_DRAWLIST_TAG = "timeline_ruler_drawlist"
 _RULER_STATIC_LAYER = "timeline_ruler_static_layer"
+_RULER_CURSOR_LAYER = "timeline_ruler_cursor_layer"
 _LEFT_COL_TAG = "timeline_left_col"
 _RIGHT_COL_TAG = "timeline_right_col"
 
@@ -110,6 +111,7 @@ _transition_action = None
 _on_close_gap = None
 _gap_icon_bbox: tuple | None = None   # (x1, y1, x2, y2) coords contenu
 _gap_pending: tuple | None = None     # (gap_start, gap_end, clips_after) du gap survolé
+_ruler_dragging: bool = False
 _transition_drag = None
 _transition_pointer = None
 _focus_junction = None
@@ -247,6 +249,7 @@ def create() -> None:
                     dpg.add_drawlist(tag=_RULER_DRAWLIST_TAG,
                                      width=_MIN_CONTENT_W, height=_RULER_H)
                     dpg.add_draw_layer(tag=_RULER_STATIC_LAYER, parent=_RULER_DRAWLIST_TAG)
+                    dpg.add_draw_layer(tag=_RULER_CURSOR_LAYER, parent=_RULER_DRAWLIST_TAG)
                 with dpg.child_window(
                     tag=_SCROLL_TAG,
                     width=-1,
@@ -601,6 +604,7 @@ def tick() -> None:
     global _resize_clip, _resize_edge, _resize_started, _resize_orig_start, _resize_orig_data, _resize_orig_edge_time
     global _transition_drag, _transition_pointer
     global _gap_icon_bbox, _gap_pending
+    global _ruler_dragging
     _transition_pointer = None
     if _pending_fit_zoom:
         _apply_fit_zoom()
@@ -1000,6 +1004,29 @@ def tick() -> None:
             _gap_pending = None
     else:
         dpg.delete_item(_CURSOR_LAYER, children_only=True)
+
+    # Seek et aperçu curseur via la règle temporelle (séparée depuis B3)
+    ruler_hovered = (dpg.does_item_exist(_RULER_DRAWLIST_TAG)
+                     and dpg.is_item_hovered(_RULER_DRAWLIST_TAG))
+    if ruler_hovered and btn_down:
+        _ruler_dragging = True
+    elif not btn_down:
+        _ruler_dragging = False
+    dpg.delete_item(_RULER_CURSOR_LAYER, children_only=True)
+    if ruler_hovered or _ruler_dragging:
+        mx, my = dpg.get_mouse_pos(local=False)
+        ruler_state = dpg.get_item_state(_RULER_DRAWLIST_TAG)
+        if "rect_min" in ruler_state:
+            ruler_x = mx - ruler_state["rect_min"][0]
+            if ruler_x >= 0:
+                if _ruler_dragging and _on_seek is not None:
+                    _on_seek(max(0.0, ruler_x / _px_per_sec))
+                dpg.draw_line(
+                    (ruler_x, 0), (ruler_x, _RULER_H),
+                    color=_COLOR_CURSOR,
+                    thickness=1,
+                    parent=_RULER_CURSOR_LAYER,
+                )
 
 
 def _move_track(row: int, direction: int) -> None:

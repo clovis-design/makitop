@@ -54,6 +54,7 @@ _lock = threading.Lock()
 _on_selected: Callable[[Media], None] | None = None
 _on_add_media: Callable[[], None] | None = None
 _on_add_to_timeline: Callable[[Media], None] | None = None
+_on_double_clicked: Callable[[Media], None] | None = None
 _on_delete_media: Callable[[Media], None] | None = None
 _right_clicked_media: Media | None = None
 _active_filter: MediaKind | None = None
@@ -185,6 +186,8 @@ def create(
         
     with dpg.item_handler_registry(tag=_CLICK_HANDLER):
         dpg.add_item_clicked_handler(button=dpg.mvMouseButton_Left, callback=_on_media_clicked)
+        dpg.add_item_double_clicked_handler(button=dpg.mvMouseButton_Left,
+                                            callback=_on_media_double_clicked)
         dpg.add_item_clicked_handler(button=dpg.mvMouseButton_Right, callback=_on_media_right_clicked)
         dpg.add_item_hover_handler(callback=_on_media_hover)
         dpg.add_item_clicked_handler(button=dpg.mvMouseButton_Left, callback=_on_media_press)
@@ -342,6 +345,13 @@ def _update_title_spacer() -> None:
 def _on_media_clicked(sender, app_data) -> None:
     if _on_selected is not None:
         _on_selected(dpg.get_item_user_data(app_data[1]))
+
+
+def _on_media_double_clicked(sender, app_data) -> None:
+    if _on_double_clicked is not None:
+        media = dpg.get_item_user_data(app_data[1])
+        if isinstance(media, Media):
+            _on_double_clicked(media)
 
 
 def _on_media_right_clicked(sender, app_data) -> None:
@@ -512,6 +522,11 @@ def _redraw_ghost(media: Media) -> None:
 def bind_delete_media(fn: Callable[[Media], None]) -> None:
     global _on_delete_media
     _on_delete_media = fn
+
+
+def bind_double_click(fn: Callable[[Media], None]) -> None:
+    global _on_double_clicked
+    _on_double_clicked = fn
 
 
 def show_section(key: str) -> None:
