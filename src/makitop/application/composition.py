@@ -46,9 +46,11 @@ class CompositionEditor:
     def _new_clip(media, start, track):
         if media.kind == MediaKind.IMAGE:
             return ImageClip(start, media, 5.0, track=track)
-        if media.kind != MediaKind.VIDEO or not media.duration or media.duration <= 0:
-            raise ValueError("Choisissez une vidéo lisible ou une image.")
-        return MediaClip(start, media, 0, media.duration, track=track)
+        if media.kind in (MediaKind.VIDEO, MediaKind.AUDIO):
+            if not media.duration or media.duration <= 0:
+                raise ValueError("Ce fichier ne contient pas de piste lisible.")
+            return MediaClip(start, media, 0, media.duration, track=track)
+        raise ValueError("Format non supporté.")
 
     def add_media(self, media, start=None):
         self.push_undo()

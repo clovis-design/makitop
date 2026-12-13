@@ -4,6 +4,7 @@ import dearpygui.dearpygui as dpg
 
 from makitop.media.thumbnails import THUMB_H, THUMB_W
 from makitop.model.keyframes import PROPERTIES
+from makitop.model.media import MediaKind
 from makitop.model.timeline import BaseClip, ImageClip, MediaClip, TextClip
 from makitop.model.transitions import CATALOG, MAX_DURATION, MIN_DURATION
 from makitop.ui.assets.style import COLORS
@@ -69,6 +70,8 @@ _COLOR_FX_BADGE = (140, 90, 220, 230)
 _COLOR_KEY_BADGE = (30, 110, 145, 245)
 _COLOR_PLAYHEAD = (210, 60, 60, 255)
 _COLOR_CURSOR = (255, 255, 255, 55)
+_COLOR_AUDIO_FILL = (35, 140, 100, 210)
+_COLOR_AUDIO_BORDER = (65, 185, 140, 255)
 _COLOR_TRANSITION = (255, 210, 150)
 _COLOR_TRANSITION_HOVER = (255, 245, 205)
 _COLOR_TRANSITION_DRAG = (255, 225, 130)
@@ -874,10 +877,22 @@ def tick() -> None:
             target_row = min(_row_at(local_y), len(_tracks) - 1)
             current_row = next((i for i, row in enumerate(_tracks) if _drag_clip in row), None)
             drag_is_text = isinstance(_drag_clip, TextClip)
+            drag_is_audio = (not drag_is_text and isinstance(_drag_clip, MediaClip)
+                             and _drag_clip.media.kind == MediaKind.AUDIO)
+
+            def _row_kind(row):
+                if all(isinstance(c, TextClip) for c in row):
+                    return "text"
+                if all(isinstance(c, MediaClip) and c.media.kind == MediaKind.AUDIO
+                       for c in row):
+                    return "audio"
+                return "video"
+
+            drag_kind = "text" if drag_is_text else "audio" if drag_is_audio else "video"
             target_compatible = (
                 target_row >= len(_tracks)
                 or not _tracks[target_row]
-                or all(isinstance(c, TextClip) for c in _tracks[target_row]) == drag_is_text
+                or _row_kind(_tracks[target_row]) == drag_kind
             )
             if current_row is not None and target_row != current_row and target_compatible:
                 _incompatible_drop_target = None
@@ -1622,18 +1637,25 @@ def _draw_clips() -> None:
             w = max(px(2), int(clip.duration * _px_per_sec))
 
             is_text = isinstance(clip, TextClip)
-            border = _COLOR_TEXT_BORDER if is_text else _COLOR_CLIP_BORDER
+            is_audio = (not is_text and isinstance(clip, MediaClip)
+                        and clip.media.kind == MediaKind.AUDIO)
+            if is_text:
+                fill, border = _COLOR_TEXT_FILL, _COLOR_TEXT_BORDER
+            elif is_audio:
+                fill, border = _COLOR_AUDIO_FILL, _COLOR_AUDIO_BORDER
+            else:
+                fill, border = _COLOR_CLIP_FILL, _COLOR_CLIP_BORDER
             if clip is _selected_clip:
                 border = _COLOR_CLIP_SELECTED
             dpg.draw_rectangle(
                 (x, clip_y), (x + w, clip_y + clip_h),
-                fill=_COLOR_TEXT_FILL if is_text else _COLOR_CLIP_FILL,
+                fill=fill,
                 color=border,
                 thickness=px(2) if clip is _selected_clip else px(1),
                 parent=_STATIC_LAYER,
             )
 
-            texture_tag = None if is_text else f"texture_{clip.media.id}"
+            texture_tag = None if (is_text or is_audio) else f"texture_{clip.media.id}"
             if texture_tag and w >= px(8) and dpg.does_item_exist(texture_tag):
                 img_w = min(th_w, w)
                 dpg.draw_image(
