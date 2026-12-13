@@ -93,7 +93,8 @@ class CompositionEditor:
             if style != clip.style:
                 self.update_clip(clip.id, style=style)
 
-    def set_clip_orientation(self, *, rotation=None, flip_horizontal=None, flip_vertical=None):
+    def set_clip_orientation(self, *, rotation=None, flip_horizontal=None, flip_vertical=None,
+                             push_undo: bool = True):
         clip = self.selected
         if clip is None or isinstance(clip, TextClip) or clip.media.kind == MediaKind.AUDIO:
             return
@@ -106,7 +107,8 @@ class CompositionEditor:
             flip_vertical=transform.flip_vertical if flip_vertical is None else flip_vertical,
         )
         if updated != transform:
-            self.update_clip(clip.id, transform=updated, animate_transform=False)
+            self.update_clip(clip.id, transform=updated, animate_transform=False,
+                             push_undo=push_undo)
 
     def set_clip_speed(self, speed):
         clip = self.selected
@@ -126,7 +128,7 @@ class CompositionEditor:
             self.selected_keyframe = (name, time * factor)
         self.update_clip(clip.id, speed=updated.speed, keyframes=keys, position=current)
 
-    def resize_animated_box(self, displayed, zoom_scale):
+    def resize_animated_box(self, displayed, zoom_scale, push_undo: bool = True):
         """Applique la boîte visible en tenant compte d'une courbe de zoom existante."""
         clip = self.selected
         if clip is None:
@@ -155,7 +157,8 @@ class CompositionEditor:
             selected = ("zoom", time)
         transform = replace(box, **base)
         self.selected_keyframe = selected
-        self.update_clip(clip.id, transform=transform, keyframes=keys, animate_transform=False)
+        self.update_clip(clip.id, transform=transform, keyframes=keys, animate_transform=False,
+                         push_undo=push_undo)
 
     def select(self, clip_id):
         if clip_id != self.selected_id:
@@ -336,7 +339,7 @@ class CompositionEditor:
         mode = existing.interpolation if existing else "linear"
         return upsert(keys, Keyframe(property, time, value, mode))
 
-    def set_animated_value(self, property, value):
+    def set_animated_value(self, property, value, push_undo: bool = True):
         clip = self.selected
         if clip is None:
             return
@@ -346,17 +349,18 @@ class CompositionEditor:
                 keys = self._value_key(clip.keyframes, "zoom", time, value)
                 replace(clip, keyframes=keys).transform_at(time)
                 self.selected_keyframe = ("zoom", time)
-                self.update_clip(clip.id, keyframes=keys)
+                self.update_clip(clip.id, keyframes=keys, push_undo=push_undo)
             else:
-                self.update_clip(clip.id, transform=with_zoom(clip.transform, value))
+                self.update_clip(clip.id, transform=with_zoom(clip.transform, value),
+                                 push_undo=push_undo)
         elif property == "volume":
-            self.update_clip(clip.id, volume=value)
+            self.update_clip(clip.id, volume=value, push_undo=push_undo)
         else:
             time = self.keyframe_time()
             transform = (clip.unzoomed_transform_at(time) if isinstance(clip, TextClip)
                          else clip.transform_at(time))
             transform = replace(transform, **{property: value})
-            self.update_clip(clip.id, transform=transform)
+            self.update_clip(clip.id, transform=transform, push_undo=push_undo)
 
     def set_selected_keyframe_value(self, value):
         """Modifie la clé sélectionnée, indépendamment de la tête de lecture."""
