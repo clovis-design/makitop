@@ -65,7 +65,10 @@ def test_pointer_follows_preview_handles_and_keeps_active_gesture(editor, video_
     point = (0.5, 0.5)
     monkeypatch.setattr(dpg, "is_item_hovered", lambda item: item == hovered)
     monkeypatch.setattr(preview, "_mouse", lambda: point)
-    assert preview.pointer_cue() == ("move", 0)
+    assert preview.pointer_cue() == ("grab", 0)
+    preview._click()
+    assert preview.pointer_cue() == ("grabbing", 0)
+    preview._release()
 
     bounds = preview._bounds(editor.selected)
     handles = preview._handles(bounds, False)
@@ -84,7 +87,7 @@ def test_pointer_follows_preview_handles_and_keeps_active_gesture(editor, video_
     hovered = preview.SCRUBBER
     assert preview.pointer_cue() == ("rotate", 0)
     preview._release()
-    assert preview.pointer_cue() == ("seek", 0)
+    assert preview.pointer_cue() == ("pointer", 0)
 
     hovered = preview.CANVAS
     editor.set_clip_orientation(rotation=90)
@@ -165,3 +168,18 @@ def test_text_input_active_blocks_single_key_shortcuts(editor, monkeypatch):
     search = dpg.get_alias_id("media_search_input")
     monkeypatch.setattr(dpg, "is_item_active", lambda item: item == search)
     assert shortcuts.text_input_active()
+
+
+def test_aucune_zone_du_panneau_ne_defile():
+    """Ni barre de défilement ni molette : le panneau preview ne bouge jamais."""
+    dpg.create_context()
+    try:
+        preview.create_video_texture()
+        with dpg.window():
+            preview.create()
+        zones = [preview.TAG, preview.HEADER, preview.VIEWER, preview.TRANSPORT]
+        for zone in zones:
+            config = dpg.get_item_configuration(zone)
+            assert config["no_scrollbar"] and config["no_scroll_with_mouse"], zone
+    finally:
+        dpg.destroy_context()

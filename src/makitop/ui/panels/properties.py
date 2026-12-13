@@ -19,19 +19,19 @@ from makitop.model.keyframes import GEOMETRY_PROPERTIES, INTERPOLATIONS, PROPERT
 from makitop.model.media import MediaKind
 from makitop.model.text import ALIGNMENTS, FONTS, MAX_TEXT_LENGTH
 from makitop.model.timeline import MAX_CLIP_SPEED, MIN_CLIP_SPEED, ImageClip, TextClip
-from makitop.model.transitions import CATALOG as TRANSITIONS
-from makitop.model.transitions import MAX_DURATION, MIN_DURATION
+from makitop.model.transitions import CATALOG as TRANSITION_NAMES, MAX_DURATION, MIN_DURATION
 from makitop.ui.assets.style import COLORS
 from makitop.ui.panels import inspector_icons
+from makitop.ui.scale import px
 
 TAG = "properties_panel"
 TABS = "clip_tabs"
 TAB_VIDEO = "clip_tab_video"
 TAB_AUDIO = "clip_tab_audio"
 TAB_EFFECTS = "clip_tab_effects"
-TAB_TRANSITION = "clip_tab_transition"
 TAB_KEYFRAMES = "clip_tab_keyframes"
 TAB_TEXT = "clip_tab_text"
+TAB_TRANSITION = "clip_tab_transition"
 TEXT_CONTENT = "clip_text_content"
 PANEL_THEME = "inspector_theme"
 HEADER_THEME = "inspector_header_theme"
@@ -64,8 +64,8 @@ _PRIMARY_KEYS = {
     "clip_zoom": "zoom", "clip_pos_x": "x", "clip_pos_y": "y", "clip_volume": "volume",
     **{f"clip_text_{field}": field for field, _ in _TEXT_BOX_FIELDS},
 }
-_LABEL_W = 92
-_ICON_PAD = 5
+_LABEL_W = px(92)
+_ICON_PAD = px(5)
 _editor = None
 _on_error = None
 # (clip, suite des effets) affichée : la liste n'est reconstruite que si elle change,
@@ -102,7 +102,16 @@ def create() -> None:
         if dpg.does_alias_exist("small_text_font"):
             dpg.bind_item_font("clip_subtitle", "small_text_font")
         with dpg.group(tag="clip_properties", show=False):
-            dpg.add_spacer(height=2)
+            dpg.add_spacer(height=px(2))
+            with dpg.group(tag="junction_properties", show=False):
+                dpg.add_text("", tag="junction_title", wrap=0)
+                with _rows():
+                    for label, tag in (("Sortant (s)", "junction_before"),
+                                       ("Entrant (s)", "junction_after")):
+                        with _row(label):
+                            dpg.add_input_float(tag=tag, width=-1, step=0, format="%.3f",
+                                                on_enter=True, callback=_edit_junction)
+                dpg.add_separator()
             with dpg.tab_bar(tag=TABS):
                 with dpg.tab(label="Vidéo", tag=TAB_VIDEO):
                     _video_tab()
@@ -110,14 +119,14 @@ def create() -> None:
                     _audio_tab()
                 with dpg.tab(label="Effets", tag=TAB_EFFECTS):
                     _effects_tab()
-                with dpg.tab(label="Transition", tag=TAB_TRANSITION, show=False):
-                    _transition_tab()
                 with dpg.tab(label="Texte", tag=TAB_TEXT, show=False):
                     _text_tab()
                 with dpg.tab(label="Images clés", tag=TAB_KEYFRAMES):
                     _keyframes_tab()
-            dpg.add_spacer(height=4)
-            dpg.add_button(label="Supprimer le calque", tag="clip_remove", width=-1, height=26,
+                with dpg.tab(label="Transition", tag=TAB_TRANSITION, show=False):
+                    _transition_tab()
+            dpg.add_spacer(height=px(4))
+            dpg.add_button(label="Supprimer le calque", tag="clip_remove", width=-1, height=px(26),
                            callback=lambda: _action("remove_selected"))
             dpg.bind_item_theme("clip_remove", DANGER_THEME)
     dpg.bind_item_theme(TAG, PANEL_THEME)
@@ -221,25 +230,19 @@ def _effects_tab() -> None:
 
 
 def _transition_tab() -> None:
-    dpg.add_text("", tag="clip_transition_name", wrap=0)
-    dpg.add_text("", tag="clip_transition_info", wrap=0, color=COLORS["label_muted"])
+    dpg.add_text("", tag="prop_transition_name", wrap=0)
+    dpg.add_text("", tag="prop_transition_info", wrap=0, color=COLORS["label_muted"])
     with _rows(), _row("Durée (s)"):
-        dpg.add_input_float(tag="clip_transition_duration", width=-1, step=0, on_enter=True,
+        dpg.add_input_float(tag="prop_transition_duration", width=-1, step=0, on_enter=True,
                             format="%.2f", min_value=MIN_DURATION, max_value=MAX_DURATION,
                             callback=lambda s, v: _action("set_transition_duration", v))
-    dpg.add_button(label="Retirer la transition", width=-1, tag="clip_transition_remove",
+    dpg.add_button(label="Retirer la transition", width=-1, tag="prop_transition_remove",
                    callback=lambda: _action("remove_transition"))
-
-
-def apply_transition(kind):
-    _action("apply_transition", kind)
-    if _editor is not None and _editor.selected_transition is not None:
-        dpg.set_value(TABS, TAB_TRANSITION)
 
 
 def _text_tab() -> None:
     with _section("text_content", "Contenu"):
-        dpg.add_input_text(tag=TEXT_CONTENT, width=-1, height=86, multiline=True,
+        dpg.add_input_text(tag=TEXT_CONTENT, width=-1, height=px(86), multiline=True,
                            callback=_text_changed)
     with _section("text_style", "Style"), _rows():
         with _row("Police"):
@@ -289,7 +292,7 @@ def _keyframes_tab() -> None:
                  color=COLORS["label_muted"])
     dpg.add_text("pour poser une clé sur la propriété souhaitée.",
                  color=COLORS["label_muted"])
-    dpg.add_spacer(height=3)
+    dpg.add_spacer(height=px(3))
     with _section("kf_props", "Propriétés animées"), _rows():
         for name in GEOMETRY_PROPERTIES:
             with _row(PROPERTIES[name][0], tag=f"keyframe_row_{name}"):
@@ -302,7 +305,7 @@ def _keyframes_tab() -> None:
         with dpg.group(horizontal=True):
             dpg.add_button(label="◀ Préc.", callback=lambda: _action("adjacent_keyframe", -1))
             dpg.add_button(label="Suiv. ▶", callback=lambda: _action("adjacent_keyframe", 1))
-        dpg.add_spacer(height=4)
+        dpg.add_spacer(height=px(4))
         dpg.add_text("Sélectionnez une clé sur la timeline.", tag="keyframe_selected",
                      wrap=0, color=COLORS["label_muted"])
         with dpg.group(tag="keyframe_edit", show=False):
@@ -337,9 +340,9 @@ def _section(key, title, on_reset=None, icon="reset"):
             dpg.add_image_button(inspector_icons.texture_tag(icon), tag=reset_tag,
                                  callback=lambda: None if _is_locked(reset_tag) else on_reset())
     dpg.bind_item_theme(header, HEADER_THEME)
-    with dpg.group(tag=_content_tag(key), show=is_open, indent=4):
+    with dpg.group(tag=_content_tag(key), show=is_open, indent=px(4)):
         yield
-    dpg.add_spacer(height=3)
+    dpg.add_spacer(height=px(3))
 
 
 @contextmanager
@@ -396,11 +399,11 @@ def _themes() -> None:
         return
     with dpg.theme(tag=PANEL_THEME):
         with dpg.theme_component(dpg.mvAll):
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 3)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 3)
-            dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 6, 4)
-            dpg.add_theme_style(dpg.mvStyleVar_CellPadding, 4, 2)
-            dpg.add_theme_style(dpg.mvStyleVar_TabRounding, 3)
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(3))
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(6), px(3))
+            dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(6), px(4))
+            dpg.add_theme_style(dpg.mvStyleVar_CellPadding, px(4), px(2))
+            dpg.add_theme_style(dpg.mvStyleVar_TabRounding, px(3))
             dpg.add_theme_color(dpg.mvThemeCol_FrameBg, COLORS["field_bg"])
             dpg.add_theme_color(dpg.mvThemeCol_FrameBgHovered, COLORS["field_hover"])
             dpg.add_theme_color(dpg.mvThemeCol_FrameBgActive, COLORS["field_hover"])
@@ -424,7 +427,7 @@ def _themes() -> None:
             dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["section_hover"])
         with dpg.theme_component(dpg.mvAll):
             dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 0)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 6, 4)
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(6), px(4))
             dpg.add_theme_style(dpg.mvStyleVar_ButtonTextAlign, 0, 0.5)
             dpg.add_theme_color(dpg.mvThemeCol_Button, COLORS["section_header"])
             dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, COLORS["section_hover"])
@@ -450,6 +453,22 @@ def bind(editor, on_error):
     refresh()
 
 
+def _edit_junction():
+    _action("set_transition_sides", dpg.get_value("junction_before"),
+            dpg.get_value("junction_after"))
+
+
+def focus_junction():
+    dpg.set_y_scroll(TAG, 0)
+    dpg.focus_item("junction_before")
+
+
+def apply_transition(kind):
+    _action("apply_transition", kind)
+    if _editor is not None and _editor.selected_transition is not None:
+        dpg.set_value(TABS, TAB_TRANSITION)
+
+
 def refresh():
     global _text_editing
     clip = _editor.selected if _editor else None
@@ -459,7 +478,19 @@ def refresh():
     dpg.set_value("clip_name", clip.label if clip else _EMPTY)
     if clip is None:
         return
-    _refresh_transition()
+    transition = _editor.selected_transition
+    span = _editor.selected_transition_span() if transition else None
+    dpg.configure_item("junction_properties", show=span is not None)
+    has_transition = transition is not None
+    dpg.configure_item(TAB_TRANSITION, show=has_transition)
+    if span is not None:
+        start, end = span.bounds_for(transition)
+        cut = clip.timeline_start
+        dpg.set_value("junction_title", f"Transition : {TRANSITION_NAMES[transition.kind]}")
+        dpg.set_value("junction_before", max(0, cut - start))
+        dpg.set_value("junction_after", max(0, end - cut))
+        dpg.set_value("prop_transition_name", TRANSITION_NAMES.get(transition.kind, str(transition.kind)))
+        dpg.set_value("prop_transition_duration", end - start)
     _refresh_animation_locks(clip)
     is_text = isinstance(clip, TextClip)
     for tab in (TAB_VIDEO, TAB_EFFECTS):
@@ -550,25 +581,6 @@ def _refresh_keyframes(clip):
                 label = next(k for k, v in INTERPOLATIONS.items() if v == selected.interpolation)
                 dpg.set_value("keyframe_interpolation", label)
 
-def _refresh_transition():
-    transition = _editor.selected_transition
-    dpg.configure_item(TAB_TRANSITION, show=transition is not None)
-    if transition is None:
-        if dpg.get_value(TABS) in (TAB_TRANSITION, dpg.get_alias_id(TAB_TRANSITION)):
-            dpg.set_value(TABS, TAB_VIDEO)
-        return
-    dpg.set_value("clip_transition_name", TRANSITIONS[transition.kind])
-    dpg.set_value("clip_transition_duration", transition.duration)
-    spans = _editor.project.timeline.transition_spans()
-    span = next((item for item in spans if item.transition == transition), None)
-    if span is None:
-        info = "Inactive : vérifiez la jonction des clips et les transitions voisines."
-    else:
-        info = f"Durée utilisée : {span.end - span.start:.2f} s · Depuis {span.outgoing.media.name}"
-    dpg.set_value("clip_transition_info", info)
-
-
-
 def _refresh_animation_locks(clip):
     animated = {key.property for key in clip.keyframes}
     for tag, properties in _ANIMATED_CONTROLS.items():
@@ -615,7 +627,7 @@ def _open_animated_value(sender, app_data, control):
 
 
 def _key_button(name):
-    dpg.add_button(label="◇", tag=f"keyframe_add_{name}", width=30, user_data=name,
+    dpg.add_button(label="◇", tag=f"keyframe_add_{name}", width=px(30), user_data=name,
                    callback=lambda s, v, p: _action("toggle_keyframe", p))
     with dpg.tooltip(f"keyframe_add_{name}"):
         dpg.add_text("", tag=f"keyframe_hint_{name}")

@@ -5,8 +5,10 @@ import dearpygui.dearpygui as dpg
 from makitop.media.thumbnails import THUMB_H, THUMB_W
 from makitop.model.keyframes import PROPERTIES
 from makitop.model.timeline import BaseClip, ImageClip, MediaClip, TextClip
+from makitop.model.transitions import CATALOG, MAX_DURATION, MIN_DURATION
 from makitop.ui.assets.style import COLORS
 from makitop.ui.panels.timeline import icons
+from makitop.ui.scale import SCALE, px, pxf
 
 TAG = "timeline_panel"
 CURSOR = "timeline_cursor"
@@ -31,20 +33,22 @@ _PLAYHEAD_LAYER = "timeline_playhead_layer"
 _CURSOR_LAYER = "timeline_cursor_layer"
 
 # ── Dimensions ────────────────────────────────────────────────────────────────
-_HEADER_W = 130     # largeur colonne labels (gauche, fixe)
-_RULER_H = 24       # hauteur de la règle temporelle
-_TRACK_H = 60       # hauteur d'une piste
-_MIN_CONTENT_W = 800
+_HEADER_W = px(130) # largeur colonne labels (gauche, fixe)
+_RULER_H = px(24)   # hauteur de la règle temporelle
+_TRACK_H = px(60)   # hauteur d'une piste
+_MIN_CONTENT_W = px(800)
 
 # ── Zoom ──────────────────────────────────────────────────────────────────────
 _ZOOM_LEVELS = [1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 32, 40, 50, 63, 80, 100,
                 125, 155, 195, 245, 275, 310, 350, 390]
 _DEFAULT_ZOOM_IDX = 17  # 100 px/s par défaut
+# Les niveaux (enregistrés dans le projet) sont des px/s « à 100 % » ; _px_per_sec est leur
+# valeur à l'écran, mise à l'échelle.
 _zoom_idx: int = _DEFAULT_ZOOM_IDX
-_px_per_sec: int = _ZOOM_LEVELS[_DEFAULT_ZOOM_IDX]
+_px_per_sec: float = _ZOOM_LEVELS[_DEFAULT_ZOOM_IDX] * SCALE
 
 # ── Snap magnétique ───────────────────────────────────────────────────────────
-_SNAP_THRESHOLD_PX = 10
+_SNAP_THRESHOLD_PX = px(10)
 
 # ── Couleurs ──────────────────────────────────────────────────────────────────
 _COLOR_RULER_BG = (28, 28, 32, 255)
@@ -60,6 +64,9 @@ _COLOR_FX_BADGE = (140, 90, 220, 230)
 _COLOR_KEY_BADGE = (30, 110, 145, 245)
 _COLOR_PLAYHEAD = (210, 60, 60, 255)
 _COLOR_CURSOR = (255, 255, 255, 55)
+_COLOR_TRANSITION = (255, 210, 150)
+_COLOR_TRANSITION_HOVER = (255, 245, 205)
+_COLOR_TRANSITION_DRAG = (255, 225, 130)
 
 # ── État ──────────────────────────────────────────────────────────────────────
 # _tracks[0] = piste en haut (priorité la plus haute dans le lecteur)
@@ -89,12 +96,17 @@ _pending_fit_zoom: bool = False
 _show_keyframes = False
 _selected_keyframe = None
 _transition_spans = ()
+_transition_index = 0
+_transition_action = None
+_transition_drag = None
+_transition_pointer = None
+_focus_junction = None
 _drag_keyframe = None  # (propriété, temps initial, temps provisoire)
 _on_key_select = None
 _on_key_move = None
 _on_key_add = None
-_KEY_ROW_H = 22
-_RESIZE_HIT_PX = 8     # zone de détection du bord d'un clip (pixels)
+_KEY_ROW_H = px(22)
+_RESIZE_HIT_PX = px(8) # zone de détection du bord d'un clip (pixels)
 _MIN_CLIP_SEC = 0.1    # durée minimale d'un clip après resize
 _resize_clip: BaseClip | None = None
 _resize_edge: str | None = None      # "left" | "right"
@@ -116,13 +128,14 @@ def create() -> None:
     global _drag_started
     global _on_delete, _on_clip_moved, _on_track_reordered, _on_select, _on_zoom, _pending_fit_zoom
     global _show_keyframes, _selected_keyframe, _drag_keyframe, _transition_spans
-    global _on_key_select, _on_key_move
+    global _on_key_select, _on_key_move, _transition_drag
+    _transition_drag = None
     _show_keyframes = False
     _selected_keyframe = _drag_keyframe = None
     _transition_spans = ()
     _on_key_select = _on_key_move = None
     _zoom_idx = _DEFAULT_ZOOM_IDX
-    _px_per_sec = _ZOOM_LEVELS[_DEFAULT_ZOOM_IDX]
+    _px_per_sec = _ZOOM_LEVELS[_DEFAULT_ZOOM_IDX] * SCALE
     _tracks = []
     _playhead_sec = 0.0
     _dragging = False
@@ -156,7 +169,7 @@ def create() -> None:
             # ── Bloc 1 : Zoom ──────────────────────────────────────────────────
             _icon_button("zoom_out", "timeline_zoom_out", "Zoom arrière  [Ctrl+-]", _zoom_out)
             _icon_button("zoom_in", "timeline_zoom_in", "Zoom avant  [Ctrl++]", _zoom_in)
-            dpg.add_spacer(width=8)
+            dpg.add_spacer(width=px(8))
             # ── Bloc 2 : Presse-papier & sélection ────────────────────────────
             _icon_button("copy", "timeline_copy_clip",
                          "Copier le clip sélectionné  [Ctrl+C]", _copy_selected, enabled=False)
@@ -170,20 +183,33 @@ def create() -> None:
             _icon_button("delete", "timeline_delete_clip",
                          "Supprimer le clip sélectionné  [Suppr]", delete_selected,
                          enabled=False)
-            dpg.add_spacer(width=8)
+            dpg.add_spacer(width=px(8))
             # ── Bloc 3 : Outils timeline ───────────────────────────────────────
             _icon_button("split", "timeline_split_clip",
                          "Découper le clip à la position de lecture  [Ctrl+B]",
                          _split_at_playhead)
-            dpg.add_spacer(width=8)
+            dpg.add_spacer(width=px(8))
             _icon_button("undo", "timeline_undo",
                          "Annuler la dernière action  [Ctrl+Z]", _do_undo, enabled=False)
             _icon_button("redo", "timeline_redo", "Rétablir  [Ctrl+Y]", _do_redo,
                          enabled=False)
-            dpg.add_spacer(width=8)
+            dpg.add_spacer(width=px(8))
             # Interrupteur : fond accentué tant que les images clés sont affichées.
             _icon_button("keyframes", _KEYFRAMES_BUTTON,
                          "Afficher/masquer les images clés  [Ctrl+K]", toggle_keyframes)
+
+        with dpg.group(horizontal=True, tag="timeline_transition_controls", show=False):
+            dpg.add_button(label="Propriétés", callback=lambda: _focus_junction())
+            dpg.add_combo([], width=150, tag="clip_transition_name",
+                          callback=lambda s, v, labels: _transition_action(
+                              "select_transition", labels.index(v)))
+            dpg.add_button(label="Monter", tag="clip_transition_up",
+                           callback=lambda: _transition_action("move_transition", -1))
+            dpg.add_button(label="Descendre", tag="clip_transition_down",
+                           callback=lambda: _transition_action("move_transition", 1))
+            dpg.add_button(label="Retirer", tag="clip_transition_remove",
+                           callback=lambda: _transition_action("remove_transition"))
+            dpg.add_text("", tag="clip_transition_info")
 
         # ── Zone principale : labels (fixe) + timeline (scrollable) ───────────
         with dpg.group(horizontal=True, tag=_MAIN_GROUP_TAG):
@@ -196,7 +222,7 @@ def create() -> None:
                 no_scroll_with_mouse=True,
             ):
                 dpg.add_spacer(height=_RULER_H)
-                dpg.add_text("Vidéo", indent=8)
+                dpg.add_text("Vidéo", indent=px(8))
 
             with dpg.child_window(
                 tag=_SCROLL_TAG,
@@ -216,7 +242,7 @@ def create() -> None:
                 dpg.add_draw_layer(tag=_CURSOR_LAYER, parent=_DRAWLIST_TAG)
 
     with dpg.theme() as headers_theme, dpg.theme_component(dpg.mvAll):
-        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 8, 0)
+        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(8), 0)
     dpg.bind_item_theme(_HEADERS_TAG, headers_theme)
     dpg.bind_item_theme(_TOOLBAR_TAG, _TOOLBAR_THEME)
     dpg.bind_item_handler_registry(TAG, _HANDLER_TAG)
@@ -238,21 +264,21 @@ def _toolbar_theme() -> None:
             dpg.add_theme_color(dpg.mvThemeCol_Button, (0, 0, 0, 0))
             dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, COLORS["section_hover"])
             dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["accent"])
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 4, 3)
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(4))
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(4), px(3))
         with dpg.theme_component(dpg.mvImageButton, enabled_state=False):
             for color in (dpg.mvThemeCol_Button, dpg.mvThemeCol_ButtonHovered,
                           dpg.mvThemeCol_ButtonActive):
                 dpg.add_theme_color(color, (0, 0, 0, 0))
-            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
-            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 4, 3)
+            dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(4))
+            dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(4), px(3))
             dpg.add_theme_style(dpg.mvStyleVar_DisabledAlpha, 0.35)
     with dpg.theme(tag=_TOGGLE_ON_THEME), dpg.theme_component(dpg.mvImageButton):
         dpg.add_theme_color(dpg.mvThemeCol_Button, COLORS["accent"])
         dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, COLORS["accent_active"])
         dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["accent_active"])
-        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 4)
-        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 4, 3)
+        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(4))
+        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(4), px(3))
 
 
 def add_clip(clip: BaseClip) -> None:
@@ -282,6 +308,29 @@ def set_clips(clips, selected_id, selected_keyframe, spans=()) -> None:
     set_selected(selected_id, selected_keyframe, spans)
 
 
+def bind_transition_actions(fn, focus):
+    global _transition_action, _focus_junction
+    _transition_action, _focus_junction = fn, focus
+
+
+def transition_pointer():
+    return _transition_pointer
+
+
+def set_transition_controls(stack, index):
+    global _transition_index
+    _transition_index = min(index, len(stack) - 1) if stack else 0
+    dpg.configure_item("timeline_transition_controls", show=bool(stack))
+    if not stack:
+        return
+    labels = [f"{i}. {CATALOG[t.kind]}" for i, t in enumerate(stack, 1)]
+    dpg.configure_item("clip_transition_name", items=labels, user_data=labels)
+    dpg.set_value("clip_transition_name", labels[_transition_index])
+    dpg.configure_item("clip_transition_up", enabled=_transition_index > 0)
+    dpg.configure_item("clip_transition_down", enabled=_transition_index < len(stack) - 1)
+    dpg.set_value("clip_transition_info", "Jonction inactive")
+
+
 def clear() -> None:
     _tracks.clear()
     _redraw()
@@ -303,15 +352,15 @@ def _apply_fit_zoom() -> None:
     available_w = 0
     if dpg.does_item_exist(_SCROLL_TAG):
         available_w = dpg.get_item_rect_size(_SCROLL_TAG)[0]
-    if available_w <= 32 and dpg.does_item_exist(TAG):
-        available_w = max(0, dpg.get_item_rect_size(TAG)[0] - _HEADER_W - 20)
-    if available_w <= 32:
+    if available_w <= px(32) and dpg.does_item_exist(TAG):
+        available_w = max(0, dpg.get_item_rect_size(TAG)[0] - _HEADER_W - px(20))
+    if available_w <= px(32):
         return  # UI pas encore rendue — on retente au prochain frame
     _pending_fit_zoom = False
     ideal = available_w / total_duration
-    best = max((i for i, v in enumerate(_ZOOM_LEVELS) if v <= ideal), default=0)
+    best = max((i for i, v in enumerate(_ZOOM_LEVELS) if v * SCALE <= ideal), default=0)
     _zoom_idx = best
-    _px_per_sec = _ZOOM_LEVELS[_zoom_idx]
+    _px_per_sec = _ZOOM_LEVELS[_zoom_idx] * SCALE
     _redraw()
 
 
@@ -485,7 +534,7 @@ def set_zoom(pixels_per_second: int) -> None:
     global _zoom_idx, _px_per_sec
     _zoom_idx = min(range(len(_ZOOM_LEVELS)),
                     key=lambda i: abs(_ZOOM_LEVELS[i] - pixels_per_second))
-    _px_per_sec = _ZOOM_LEVELS[_zoom_idx]
+    _px_per_sec = _ZOOM_LEVELS[_zoom_idx] * SCALE
     _redraw()
 
 
@@ -518,6 +567,8 @@ def tick() -> None:
     global _dragging, _drag_clip, _drag_offset_px, _drag_source_row, _drag_start_time, _selected_clip
     global _drag_keyframe, _incompatible_drop_target, _drag_started
     global _resize_clip, _resize_edge, _resize_started, _resize_orig_start, _resize_orig_data, _resize_orig_edge_time
+    global _transition_drag, _transition_pointer
+    _transition_pointer = None
     if _pending_fit_zoom:
         _apply_fit_zoom()
     if dpg.does_item_exist(_GHOST_LAYER):
@@ -541,6 +592,33 @@ def tick() -> None:
         dpg.set_y_scroll(_HEADERS_TAG, scroll_y)
 
     hovered = dpg.is_item_hovered(_DRAWLIST_TAG)
+    if _transition_drag is not None:
+        span, side, origin, before, after = _transition_drag
+        mx, _ = dpg.get_mouse_pos(local=False)
+        delta = (mx - origin) / _px_per_sec
+        if side == "left":
+            before = _side_length(before - delta, after, span.outgoing.duration)
+        elif side == "right":
+            after = _side_length(after + delta, before, span.incoming.duration)
+        if not btn_down:
+            _transition_drag = None
+            range_tag = f"timeline_transition_{span.incoming.id}_range_{side}"
+            if side and dpg.does_item_exist(range_tag):
+                dpg.show_item(range_tag)
+            if (side and abs(mx - origin) >= 1 and _transition_action
+                    and _selected_clip is span.incoming and span in _transition_spans):
+                _transition_action("set_transition_sides", before, after)
+        elif side and _selected_clip is span.incoming:
+            _transition_pointer = ("resize", 0)
+            range_tag = f"timeline_transition_{span.incoming.id}_range_{side}"
+            if dpg.does_item_exist(range_tag):
+                dpg.hide_item(range_tag)
+            for piece_side, x, y, (_, inside) in _transition_pieces(span, before, after):
+                if piece_side == side:
+                    _draw_transition_range(x, y, inside, _COLOR_TRANSITION_DRAG,
+                                           _GHOST_LAYER, tag="timeline_transition_drag")
+            dpg.set_value("clip_transition_info", _duration_label(before, after))
+        return
     active = (_dragging or _drag_clip is not None or _drag_keyframe is not None
               or _resize_clip is not None)
 
@@ -619,7 +697,22 @@ def tick() -> None:
             (_get_dragging_media is not None and _get_dragging_media() is not None)
             or (_get_dragging_text is not None and _get_dragging_text() is not None)
         )
+        hit = (_transition_hit(local_x, local_y)
+               if hovered and not active and not _external_drag else None)
+        if hit:
+            span, side, before, after = hit
+            _transition_pointer = ("resize", 0) if side else ("pointer", 0)
+            if side:
+                for name, x, y, _ in _transition_pieces(span, before, after):
+                    if name == side:
+                        _draw_transition_bar(x, y, _COLOR_TRANSITION_HOVER, _GHOST_LAYER)
         if hovered and btn_down and not active and not _external_drag:
+            if hit:
+                _transition_action("inspect_transition", span.incoming.id)
+                if not side:
+                    _focus_junction()
+                _transition_drag = span, side, mx, before, after
+                return
             key = _keyframe_at(local_x, local_y)
             clip = _clip_at(local_x, local_y)
             if key is not None:
@@ -651,6 +744,8 @@ def tick() -> None:
                     (i for i, row in enumerate(_tracks) if clip in row), None
                 )
                 _drag_started = False
+                if _on_seek is not None:
+                    _on_seek(local_x / _px_per_sec)
                 if _selected_clip is not clip:
                     _selected_clip = clip
                     _redraw_static_only()
@@ -671,7 +766,7 @@ def tick() -> None:
         # Resize d'un clip
         if _resize_clip is not None and btn_down:
             raw_time = local_x / _px_per_sec
-            if not _resize_started and abs(raw_time - _resize_orig_edge_time) * _px_per_sec >= 3:
+            if not _resize_started and abs(raw_time - _resize_orig_edge_time) * _px_per_sec >= px(3):
                 _resize_started = True
                 if _on_resize_start is not None:
                     _on_resize_start()
@@ -719,14 +814,14 @@ def tick() -> None:
             property, old_time, _ = _drag_keyframe
             time = max(0, min(_selected_clip.duration,
                               local_x / _px_per_sec - _selected_clip.timeline_start))
-            if abs(time - old_time) * _px_per_sec < 3:
+            if abs(time - old_time) * _px_per_sec < px(3):
                 time = old_time
             if time != _drag_keyframe[2]:
                 _drag_keyframe = (property, old_time, time)
                 _redraw_static_only()
         elif _drag_clip is not None and btn_down:
             raw_start = max(0.0, (local_x - _drag_offset_px) / _px_per_sec)
-            if abs(raw_start - _drag_start_time) * _px_per_sec < 3:
+            if abs(raw_start - _drag_start_time) * _px_per_sec < px(3):
                 new_start, snap_x = _drag_start_time, None
             else:
                 if not _drag_started:
@@ -803,15 +898,15 @@ def tick() -> None:
                           else edge_clip.timeline_start) * _px_per_sec
                 row_idx = next((i for i, row in enumerate(_tracks) if edge_clip in row), None)
                 if row_idx is not None:
-                    ey = _row_top(row_idx) + 4
-                    dpg.draw_line((edge_x, ey), (edge_x, ey + _TRACK_H - 8),
-                                  color=(255, 220, 80, 220), thickness=2,
+                    ey = _row_top(row_idx) + px(4)
+                    dpg.draw_line((edge_x, ey), (edge_x, ey + _TRACK_H - px(8)),
+                                  color=(255, 220, 80, 220), thickness=px(2),
                                   parent=_CURSOR_LAYER)
             else:
                 dpg.draw_line(
                     (local_x, 0), (local_x, _content_height()),
                     color=_COLOR_CURSOR,
-                    thickness=1,
+                    thickness=px(1),
                     parent=_CURSOR_LAYER,
                 )
     else:
@@ -839,14 +934,14 @@ def move_track_to(from_row: int, to_row: int) -> None:
 
 
 def _clip_at(local_x: float, local_y: float) -> BaseClip | None:
-    clip_h = _TRACK_H - 8
+    clip_h = _TRACK_H - px(8)
     for row_idx, row in enumerate(_tracks):
-        clip_y = _row_top(row_idx) + 4
+        clip_y = _row_top(row_idx) + px(4)
         if not (clip_y <= local_y <= clip_y + clip_h):
             continue
         for clip in row:
             x = clip.timeline_start * _px_per_sec
-            w = max(2.0, clip.duration * _px_per_sec)
+            w = max(pxf(2), clip.duration * _px_per_sec)
             if x <= local_x <= x + w:
                 return clip
     return None
@@ -870,10 +965,11 @@ def _all_clips() -> list[BaseClip]:
 def _set_zoom_index(index: int) -> None:
     global _zoom_idx, _px_per_sec
     _zoom_idx = index
-    _px_per_sec = _ZOOM_LEVELS[_zoom_idx]
+    _px_per_sec = _ZOOM_LEVELS[_zoom_idx] * SCALE
     _redraw()
     if _on_zoom is not None:
-        _on_zoom(_px_per_sec)
+        # Le projet garde le niveau « à 100 % », indépendant de l'écran.
+        _on_zoom(_ZOOM_LEVELS[_zoom_idx])
 
 
 def _zoom_in() -> None:
@@ -927,7 +1023,7 @@ def _in_keyframe_area(x: float, y: float):
             left = clip.timeline_start * _px_per_sec
             right = clip.timeline_end * _px_per_sec
             if left <= x <= right:
-                content_top = kf_top + 10
+                content_top = kf_top + px(10)
                 prop_idx = max(0, min(len(clip.keyframe_properties) - 1,
                                       int((y - content_top) / _KEY_ROW_H)))
                 prop = clip.keyframe_properties[prop_idx]
@@ -937,7 +1033,7 @@ def _in_keyframe_area(x: float, y: float):
 
 
 def _row_height(row_idx):
-    return _TRACK_H + (len(_selected_clip.keyframe_properties) * _KEY_ROW_H + 12
+    return _TRACK_H + (len(_selected_clip.keyframe_properties) * _KEY_ROW_H + px(12)
                        if _expanded(row_idx) else 0)
 
 
@@ -961,7 +1057,7 @@ def _key_positions():
     for index in range(len(_tracks)):
         if not _expanded(index):
             continue
-        top = _row_top(index) + _TRACK_H + 10
+        top = _row_top(index) + _TRACK_H + px(10)
         for key in clip.keyframes:
             if key.time > clip.duration or key.property not in clip.keyframe_properties:
                 continue
@@ -975,9 +1071,9 @@ def _key_positions():
 
 def _resize_edge_at(x: float, y: float):
     """Renvoie (clip, 'left'|'right') si le clic est sur un bord redimensionnable, sinon None."""
-    clip_h = _TRACK_H - 8
+    clip_h = _TRACK_H - px(8)
     for row_idx, row in enumerate(_tracks):
-        clip_y = _row_top(row_idx) + 4
+        clip_y = _row_top(row_idx) + px(4)
         if not (clip_y <= y <= clip_y + clip_h):
             continue
         for clip in row:
@@ -1035,7 +1131,7 @@ def pointer_cue():
 
 def _keyframe_at(x, y):
     return next((key for key, kx, ky in _key_positions()
-                 if abs(x - kx) + abs(y - ky) <= 10), None)
+                 if abs(x - kx) + abs(y - ky) <= px(10)), None)
 
 
 def _content_width() -> int:
@@ -1044,7 +1140,7 @@ def _content_width() -> int:
     if not all_clips:
         return max(_MIN_CONTENT_W, scroll_w)
     max_end = max(c.timeline_end for c in all_clips)
-    return max(_MIN_CONTENT_W, scroll_w, int(max_end * _px_per_sec) + 200)
+    return max(_MIN_CONTENT_W, scroll_w, int(max_end * _px_per_sec) + px(200))
 
 
 def _on_resize() -> None:
@@ -1097,16 +1193,16 @@ def _update_headers() -> None:
             no_scrollbar=True,
             parent=_HEADERS_TAG,
         ):
-            dpg.add_spacer(height=4)
+            dpg.add_spacer(height=px(4))
             with dpg.group(horizontal=True):
                 # Colonne gauche : ▲ / ▼ empilés
-                with dpg.group(indent=2):
+                with dpg.group(indent=px(2)):
                     up_btn = dpg.add_button(
-                        label="▲", width=18, height=18,
+                        label="▲", width=px(18), height=px(18),
                         callback=_on_move_up_btn, user_data=i,
                     )
                     down_btn = dpg.add_button(
-                        label="▼", width=18, height=18,
+                        label="▼", width=px(18), height=px(18),
                         callback=_on_move_down_btn, user_data=i,
                     )
                 # Colonne droite : nom + bouton ×
@@ -1114,12 +1210,12 @@ def _update_headers() -> None:
                     if all(isinstance(clip, TextClip) for clip in row):
                         label = f"Texte · {row[0].track + 1}"
                     elif len(row) == 1:
-                        label = _truncate(row[0].label, _HEADER_W - 36)
+                        label = _truncate(row[0].label, _HEADER_W - px(36))
                     else:
                         label = f"Piste {i + 1} ({len(row)} clips)"
                     dpg.add_text(label)
                     dpg.add_button(
-                        label="×", width=18, height=18,
+                        label="×", width=px(18), height=px(18),
                         callback=_on_delete_track_btn, user_data=i,
                     )
             if i == 0:
@@ -1128,13 +1224,13 @@ def _update_headers() -> None:
                 dpg.configure_item(down_btn, show=False)
             if _expanded(i):
                 names = _selected_clip.keyframe_properties
-                with dpg.drawlist(width=_HEADER_W - 10, height=len(names) * _KEY_ROW_H,
-                                  pos=(4, _TRACK_H + 2)):
+                with dpg.drawlist(width=_HEADER_W - px(10), height=len(names) * _KEY_ROW_H,
+                                  pos=(px(4), _TRACK_H + px(2))):
                     for j, name in enumerate(names):
                         dpg.draw_text((0, j * _KEY_ROW_H), PROPERTIES[name][0],
-                                      color=_KEY_COLOR, size=12)
+                                      color=_KEY_COLOR, size=px(12))
     # Réserve la place de la barre horizontale pour garder les en-têtes alignés en bas.
-    dpg.add_spacer(height=14, parent=_HEADERS_TAG)
+    dpg.add_spacer(height=px(14), parent=_HEADERS_TAG)
 
 
 def _on_move_up_btn(sender, app_data, row: int) -> None:
@@ -1157,12 +1253,12 @@ def _confirm_delete_track(track_idx: int) -> None:
 
     row = _tracks[track_idx]
     if len(row) == 1:
-        name = _truncate(row[0].label, 160)
+        name = _truncate(row[0].label, px(160))
         msg = f'Supprimer « {name} » de la timeline ?'
     else:
         msg = f'Supprimer la piste et ses {len(row)} clips de la timeline ?'
 
-    w, h = 320, 110
+    w, h = px(320), px(110)
     vw, vh = dpg.get_viewport_width(), dpg.get_viewport_height()
     with dpg.window(
         tag=dialog_tag,
@@ -1174,16 +1270,16 @@ def _confirm_delete_track(track_idx: int) -> None:
         pos=((vw - w) // 2, (vh - h) // 2),
     ):
         dpg.add_text(msg)
-        dpg.add_spacer(height=8)
+        dpg.add_spacer(height=px(8))
         with dpg.group(horizontal=True):
             dpg.add_button(
                 label="Supprimer",
-                width=100,
+                width=px(100),
                 callback=lambda: _do_delete_track(track_idx, dialog_tag),
             )
             dpg.add_button(
                 label="Annuler",
-                width=80,
+                width=px(80),
                 callback=lambda: dpg.delete_item(dialog_tag),
             )
 
@@ -1249,7 +1345,7 @@ def _draw_drag_ghost(target_row: int, new_start: float, incompatible: bool = Fal
         (0, row_y), (total_w, row_y + _TRACK_H),
         fill=(255, 255, 255, 12),
         color=(160, 190, 255, 60),
-        thickness=1,
+        thickness=px(1),
         parent=_GHOST_LAYER,
     )
 
@@ -1259,14 +1355,14 @@ def _draw_drag_ghost(target_row: int, new_start: float, incompatible: bool = Fal
         dpg.draw_line(
             (0, row_y), (total_w, row_y),
             color=(255, 150, 50, 220),
-            thickness=2,
+            thickness=px(2),
             parent=_GHOST_LAYER,
         )
         dpg.draw_text(
-            (4, row_y + 2),
+            (px(4), row_y + px(2)),
             "Nouvelle piste",
             color=(255, 150, 50, 200),
-            size=11,
+            size=px(11),
             parent=_GHOST_LAYER,
         )
     elif _has_overlap(_drag_clip, dest_row_clips):
@@ -1274,14 +1370,14 @@ def _draw_drag_ghost(target_row: int, new_start: float, incompatible: bool = Fal
         dpg.draw_line(
             (0, row_y), (total_w, row_y),
             color=(255, 210, 50, 220),
-            thickness=2,
+            thickness=px(2),
             parent=_GHOST_LAYER,
         )
         dpg.draw_text(
-            (4, row_y + 2),
+            (px(4), row_y + px(2)),
             "Nouvelle piste",
             color=(255, 210, 50, 200),
-            size=11,
+            size=px(11),
             parent=_GHOST_LAYER,
         )
 
@@ -1290,7 +1386,7 @@ def _draw_drag_ghost(target_row: int, new_start: float, incompatible: bool = Fal
         dpg.draw_line(
             (snap_x, _RULER_H), (snap_x, total_h),
             color=(255, 255, 255, 180),
-            thickness=1,
+            thickness=px(1),
             parent=_GHOST_LAYER,
         )
 
@@ -1306,28 +1402,28 @@ def _draw_external_media_ghost(media, start: float, target_row: int) -> None:
     dpg.draw_line(
         (0, insert_y), (total_w, insert_y),
         color=(80, 220, 120, 220),
-        thickness=2,
+        thickness=px(2),
         parent=_GHOST_LAYER,
     )
     # Ghost clip à la position d'insertion
     gx = int(start * _px_per_sec)
     duration = getattr(media, "duration", None) or 10.0
-    gw = max(10, int(duration * _px_per_sec))
-    clip_h = _TRACK_H - 8
-    gy = insert_y + 4
+    gw = max(px(10), int(duration * _px_per_sec))
+    clip_h = _TRACK_H - px(8)
+    gy = insert_y + px(4)
     dpg.draw_rectangle(
         (gx, gy), (gx + gw, gy + clip_h),
         fill=(80, 200, 100, 55),
         color=(80, 220, 120, 200),
-        thickness=2,
+        thickness=px(2),
         parent=_GHOST_LAYER,
     )
-    if gw >= 40:
+    if gw >= px(40):
         dpg.draw_text(
-            (gx + 5, gy + clip_h // 2 - 6),
+            (gx + px(5), gy + clip_h // 2 - px(6)),
             media.path.stem,
             color=(200, 255, 210, 220),
-            size=12,
+            size=px(12),
             parent=_GHOST_LAYER,
         )
 
@@ -1341,28 +1437,28 @@ def _draw_text_ghost(kind: str, start: float, target_row: int) -> None:
     total_w = _content_width()
     insert_y = _row_top(target_row)
     gx = int(start * _px_per_sec)
-    gw = max(10, int(5.0 * _px_per_sec))
-    clip_h = _TRACK_H - 8
+    gw = max(px(10), int(5.0 * _px_per_sec))
+    clip_h = _TRACK_H - px(8)
     dpg.draw_line(
         (0, insert_y), (total_w, insert_y),
         color=(160, 130, 255, 180),
-        thickness=2,
+        thickness=px(2),
         parent=_GHOST_LAYER,
     )
-    gy = insert_y + 4
+    gy = insert_y + px(4)
     dpg.draw_rectangle(
         (gx, gy), (gx + gw, gy + clip_h),
         fill=(130, 100, 220, 55),
         color=(160, 130, 255, 200),
-        thickness=2,
+        thickness=px(2),
         parent=_GHOST_LAYER,
     )
-    if gw >= 20:
+    if gw >= px(20):
         dpg.draw_text(
-            (gx + 5, gy + clip_h // 2 - 6),
+            (gx + px(5), gy + clip_h // 2 - px(6)),
             label,
             color=(220, 200, 255, 220),
-            size=12,
+            size=px(12),
             parent=_GHOST_LAYER,
         )
 
@@ -1374,9 +1470,9 @@ def _draw_ruler(total_w: int) -> None:
         color=(0, 0, 0, 0),
         parent=_STATIC_LAYER,
     )
-    if _px_per_sec >= 50:
+    if _px_per_sec >= pxf(50):
         minor_step, major_step = 1, 5
-    elif _px_per_sec >= 10:
+    elif _px_per_sec >= pxf(10):
         minor_step, major_step = 5, 30
     else:
         minor_step, major_step = 30, 60
@@ -1386,7 +1482,7 @@ def _draw_ruler(total_w: int) -> None:
     while s <= max_sec:
         x = int(s * _px_per_sec)
         is_major = s % major_step == 0
-        tick_h = 10 if is_major else 5
+        tick_h = px(10) if is_major else px(5)
         dpg.draw_line(
             (x, _RULER_H - tick_h), (x, _RULER_H),
             color=_COLOR_TICK,
@@ -1394,24 +1490,24 @@ def _draw_ruler(total_w: int) -> None:
         )
         if is_major:
             dpg.draw_text(
-                (x + 3, _RULER_H - tick_h - 13),
+                (x + px(3), _RULER_H - tick_h - px(13)),
                 _format_time(s),
                 color=_COLOR_TICK_LABEL,
-                size=11,
+                size=px(11),
                 parent=_STATIC_LAYER,
             )
         s += minor_step
 
 
 def _draw_clips() -> None:
-    clip_h = _TRACK_H - 8
+    clip_h = _TRACK_H - px(8)
     th_w = int(clip_h * THUMB_W / THUMB_H)
 
     for row_idx, row in enumerate(_tracks):
-        clip_y = _row_top(row_idx) + 4
+        clip_y = _row_top(row_idx) + px(4)
         for clip in row:
             x = int(clip.timeline_start * _px_per_sec)
-            w = max(2, int(clip.duration * _px_per_sec))
+            w = max(px(2), int(clip.duration * _px_per_sec))
 
             is_text = isinstance(clip, TextClip)
             border = _COLOR_TEXT_BORDER if is_text else _COLOR_CLIP_BORDER
@@ -1421,12 +1517,12 @@ def _draw_clips() -> None:
                 (x, clip_y), (x + w, clip_y + clip_h),
                 fill=_COLOR_TEXT_FILL if is_text else _COLOR_CLIP_FILL,
                 color=border,
-                thickness=2 if clip is _selected_clip else 1,
+                thickness=px(2) if clip is _selected_clip else px(1),
                 parent=_STATIC_LAYER,
             )
 
             texture_tag = None if is_text else f"texture_{clip.media.id}"
-            if texture_tag and w >= 8 and dpg.does_item_exist(texture_tag):
+            if texture_tag and w >= px(8) and dpg.does_item_exist(texture_tag):
                 img_w = min(th_w, w)
                 dpg.draw_image(
                     texture_tag,
@@ -1435,12 +1531,12 @@ def _draw_clips() -> None:
                     parent=_STATIC_LAYER,
                 )
 
-            if w >= 40:
+            if w >= px(40):
                 dpg.draw_text(
-                    (x + 5, clip_y + clip_h // 2 - 6),
-                    _truncate(clip.label, w - 10),
+                    (x + px(5), clip_y + clip_h // 2 - px(6)),
+                    _truncate(clip.label, w - px(10)),
                     color=_COLOR_CLIP_TEXT,
-                    size=12,
+                    size=px(12),
                     parent=_STATIC_LAYER,
                 )
 
@@ -1449,48 +1545,114 @@ def _draw_clips() -> None:
     _draw_keyframes()
 
 
-def _draw_transition_spans():
-    for span in _transition_spans:
-        row = next((i for i, clips in enumerate(_tracks)
-                    if any(clip.id == span.incoming.id for clip in clips)), None)
+def _side_length(length, other, available):
+    return max(max(0, MIN_DURATION - other), min(length, available, MAX_DURATION - other))
+
+
+def _duration_label(before, after):
+    return f"Sortant : {before:.2f} s   ·   Entrant : {after:.2f} s"
+
+
+def _transition_lengths(span):
+    index = _transition_index if _selected_clip is span.incoming else 0
+    start, end = span.bounds_for(span.transitions[min(index, len(span.transitions) - 1)])
+    cut = span.incoming.timeline_start
+    return max(0, cut - start), max(0, end - cut)
+
+
+def _transition_pieces(span, before, after):
+    for side, clip, seconds in (("left", span.outgoing, before), ("right", span.incoming, after)):
+        row = next((i for i, clips in enumerate(_tracks) if clip in clips), None)
         if row is None:
             continue
-        y = _row_top(row) + _TRACK_H - 15
-        x0, x1 = span.start * _px_per_sec, span.end * _px_per_sec
-        x1 = max(x0 + 4, x1)
-        dpg.draw_rectangle((x0, y), (x1, y + 11), fill=(222, 152, 88, 240),
-                           color=(255, 210, 150, 255), rounding=2, parent=_STATIC_LAYER,
-                           tag=f"timeline_transition_{span.incoming.id}")
-        if x1 - x0 >= 16:
-            dpg.draw_text((x0 + 4, y - 1), "T", color=(35, 27, 24, 255), size=11,
-                          parent=_STATIC_LAYER)
+        direction = -1 if side == "left" else 1
+        edge = clip.timeline_end if side == "left" else clip.timeline_start
+        join = edge * _px_per_sec
+        half = min(6, clip.duration * _px_per_sec / 4)
+        inside = join + direction * half
+        # Laisser la barre saisissable même si sa durée est nulle.
+        reach = min(clip.duration * _px_per_sec, max(half + 10, seconds * _px_per_sec))
+        yield side, join + direction * reach, _row_top(row) + 4, (join, inside)
+
+
+def _transition_hit(x, y):
+    for span in reversed(_transition_spans):
+        before, after = _transition_lengths(span)
+        for side, handle, top, (join, inside) in _transition_pieces(span, before, after):
+            if top <= y <= top + _TRACK_H - 8:
+                if min(join, inside) <= x <= max(join, inside):
+                    return span, None, before, after
+                if abs(x - handle) <= 8:
+                    return span, side, before, after
+                if top + _TRACK_H - 20 <= y and min(handle, join) <= x <= max(handle, join):
+                    return span, None, before, after
+    return None
+
+
+def _draw_transition_bar(x, y, color, parent, *, tag=0):
+    bottom = y + _TRACK_H - 8
+    dpg.draw_line((x, y), (x, bottom), thickness=3, color=color, parent=parent, tag=tag)
+    mid = (y + bottom) / 2
+    dpg.draw_rectangle((x - 3, mid - 7), (x + 3, mid + 7),
+                       fill=color, color=(87, 64, 40), rounding=2, parent=parent)
+
+
+def _draw_transition_range(handle, top, inside, color, parent, *, tag, bar_tag=0):
+    bottom = top + _TRACK_H - 8
+    left, right = sorted((handle, inside))
+    # La même texture est retournée pour la moitié entrante.
+    u0, u1 = (0, 1) if handle < inside else (1, 0)
+    dpg.draw_image(icons.TRANSITION_FOG, (left, top), (right, bottom),
+                   uv_min=(u0, 0), uv_max=(u1, 1), color=(*color, 255),
+                   parent=parent, tag=f"{tag}_fog")
+    dpg.draw_line((inside, bottom - 2), (handle, bottom - 2),
+                  color=(*color, 150), parent=parent)
+    _draw_transition_bar(handle, top, color, parent, tag=bar_tag)
+
+
+def _draw_transition_spans():
+    for span in _transition_spans:
+        before, after = _transition_lengths(span)
+        if _selected_clip is span.incoming:
+            dpg.set_value("clip_transition_info", _duration_label(before, after))
+        for side, handle, top, (join, inside) in _transition_pieces(span, before, after):
+            bottom = top + _TRACK_H - 8
+            name = f"timeline_transition_{span.incoming.id}"
+            range_tag = f"{name}_range_{side}"
+            with dpg.draw_node(tag=range_tag, parent=_STATIC_LAYER):
+                _draw_transition_range(handle, top, inside, _COLOR_TRANSITION, range_tag,
+                                       tag=range_tag, bar_tag=f"{name}_bar_{side}")
+            dpg.draw_rectangle((min(join, inside), top), (max(join, inside), bottom),
+                               fill=(222, 152, 88, 240), color=_COLOR_TRANSITION,
+                               parent=_STATIC_LAYER,
+                               tag=name if side == "right" else name + "_left")
 
 
 def _draw_clip_badges(clip: BaseClip, x: int, y: int, width: int) -> None:
     """Badges compacts en haut à droite, par clip (même si les lignes sont masquées)."""
-    if width < 24:
+    if width < px(24):
         return
     has_keys = bool(clip.keyframes)
     has_effects = bool(getattr(clip, "effects", ()))
     if not has_keys and not has_effects:
         return
     # Sur un clip court, privilégier l'animation ; éviter deux badges superposés.
-    show_fx = has_effects and (not has_keys or width >= 44)
-    bx = x + width - 22
+    show_fx = has_effects and (not has_keys or width >= px(44))
+    bx = x + width - px(22)
     if has_keys:
-        dpg.draw_rectangle((bx, y + 3), (bx + 19, y + 16),
-                           fill=_COLOR_KEY_BADGE, color=(0, 0, 0, 0), rounding=3,
+        dpg.draw_rectangle((bx, y + px(3)), (bx + px(19), y + px(16)),
+                           fill=_COLOR_KEY_BADGE, color=(0, 0, 0, 0), rounding=px(3),
                            parent=_STATIC_LAYER)
-        dpg.draw_quad((bx + 9, y + 5), (bx + 13, y + 9),
-                      (bx + 9, y + 13), (bx + 5, y + 9),
+        dpg.draw_quad((bx + px(9), y + px(5)), (bx + px(13), y + px(9)),
+                      (bx + px(9), y + px(13)), (bx + px(5), y + px(9)),
                       fill=_COLOR_CLIP_TEXT, color=_COLOR_CLIP_TEXT,
                       parent=_STATIC_LAYER, tag=f"key_badge_{clip.id}")
-        bx -= 22
+        bx -= px(22)
     if show_fx:
-        dpg.draw_rectangle((bx, y + 3), (bx + 19, y + 16),
-                           fill=_COLOR_FX_BADGE, color=(0, 0, 0, 0), rounding=3,
+        dpg.draw_rectangle((bx, y + px(3)), (bx + px(19), y + px(16)),
+                           fill=_COLOR_FX_BADGE, color=(0, 0, 0, 0), rounding=px(3),
                            parent=_STATIC_LAYER)
-        dpg.draw_text((bx + 4, y + 3), "fx", color=_COLOR_CLIP_TEXT, size=12,
+        dpg.draw_text((bx + px(4), y + px(3)), "fx", color=_COLOR_CLIP_TEXT, size=px(12),
                       parent=_STATIC_LAYER, tag=f"fx_badge_{clip.id}")
 
 
@@ -1505,15 +1667,15 @@ def _draw_keyframes():
         left = clip.timeline_start * _px_per_sec
         right = clip.timeline_end * _px_per_sec
         count = len(clip.keyframe_properties)
-        dpg.draw_rectangle((left, top), (right, top + count * _KEY_ROW_H + 10),
+        dpg.draw_rectangle((left, top), (right, top + count * _KEY_ROW_H + px(10)),
                            fill=(25, 35, 48, 255), color=(55, 75, 95, 255), parent=_STATIC_LAYER)
         for i in range(count):
-            y = top + 10 + i * _KEY_ROW_H
+            y = top + px(10) + i * _KEY_ROW_H
             dpg.draw_line((left, y), (right, y), color=(60, 80, 100, 255), parent=_STATIC_LAYER)
     for key, x, y in _key_positions():
         color = (_COLOR_CLIP_SELECTED if (key.property, key.time) == _selected_keyframe
                  else _KEY_COLOR)
-        dpg.draw_quad((x, y - 6), (x + 6, y), (x, y + 6), (x - 6, y),
+        dpg.draw_quad((x, y - px(6)), (x + px(6), y), (x, y + px(6)), (x - px(6), y),
                       fill=color, color=(245, 245, 255, 255), parent=_STATIC_LAYER,
                       tag=f"keyframe_{clip.id}_{key.property}_{key.time}")
 
@@ -1522,7 +1684,7 @@ def _draw_playhead() -> None:
     x = int(_playhead_sec * _px_per_sec)
     total_h = _content_height()
     dpg.draw_triangle(
-        (x - 6, 0), (x + 6, 0), (x, 10),
+        (x - px(6), 0), (x + px(6), 0), (x, px(10)),
         fill=_COLOR_PLAYHEAD,
         color=(0, 0, 0, 0),
         parent=_PLAYHEAD_LAYER,
@@ -1530,7 +1692,7 @@ def _draw_playhead() -> None:
     dpg.draw_line(
         (x, 0), (x, total_h),
         color=_COLOR_PLAYHEAD,
-        thickness=2,
+        thickness=px(2),
         parent=_PLAYHEAD_LAYER,
     )
 
@@ -1545,12 +1707,12 @@ def _format_time(seconds: int) -> str:
 def _truncate(text: str, max_px: float) -> str:
     def text_width(value):
         size = dpg.get_text_size(value) if dpg.is_viewport_ok() else None
-        return size[0] if size else len(value) * 7
+        return size[0] if size else len(value) * px(7)
 
     if text_width(text) <= max_px:
         return text
     ellipsis = "…"
-    text = text[:int(max_px // 3)]
+    text = text[:int(max_px // px(3))]
     while text and text_width(text + ellipsis) > max_px:
         text = text[:-1]
     return (text + ellipsis) if text else ellipsis

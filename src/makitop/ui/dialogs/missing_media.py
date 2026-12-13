@@ -6,17 +6,17 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 
 from makitop.application.projects import ProjectSession
-from makitop.ui.dialogs import center_window
 from makitop.media.probe import MediaProbeError
 from makitop.model.media import Media
-from makitop.ui.dialogs import message
+from makitop.ui.dialogs import center_window, message
 from makitop.ui.dialogs.file_dialogs import chosen_path
+from makitop.ui.scale import px
 
 TAG = "missing_media_window"
 LIST_TAG = "missing_media_list"
 FILE_DIALOG_TAG = "missing_media_file_dialog"
-WIDTH = 560
-HEIGHT = 220
+WIDTH = px(560)
+HEIGHT = px(220)
 
 _session: ProjectSession | None = None
 _target: Media | None = None
@@ -35,12 +35,12 @@ def create(session: ProjectSession) -> None:
         dpg.add_text(
             "Ces fichiers ont été déplacés ou supprimés. Indique leur nouvel emplacement : "
             "les autres médias manquants du même dossier seront retrouvés automatiquement.",
-            wrap=WIDTH - 20,
+            wrap=WIDTH - px(20),
         )
         dpg.add_separator()
         dpg.add_group(tag=LIST_TAG)
         dpg.add_separator()
-        dpg.add_button(label="Fermer", width=WIDTH - 16, callback=lambda: dpg.hide_item(TAG))
+        dpg.add_button(label="Fermer", width=WIDTH - px(16), callback=lambda: dpg.hide_item(TAG))
 
     with dpg.file_dialog(
         tag=FILE_DIALOG_TAG,
@@ -49,8 +49,8 @@ def create(session: ProjectSession) -> None:
         modal=True,
         default_filename="",
         file_count=1,
-        width=700,
-        height=450,
+        width=px(700),
+        height=px(450),
         callback=_on_file_chosen,
         cancel_callback=_forget_target,
     ):
@@ -102,7 +102,7 @@ def _refresh() -> None:
             )
             with dpg.group():
                 dpg.add_text(media.name)
-                dpg.add_text(str(media.path), color=(150, 150, 150), wrap=WIDTH - 130)
+                dpg.add_text(str(media.path), color=(150, 150, 150), wrap=WIDTH - px(130))
 
 
 def _choose_file_for(media: Media) -> None:

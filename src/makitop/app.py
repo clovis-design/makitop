@@ -13,9 +13,18 @@ from makitop.application.projects import ProjectSession
 from makitop.application.timeline_playback import TimelinePlaybackController
 from makitop.model.media import Media
 from makitop.storage.recent import RecentProjects, config_dir
-from makitop.ui import home, main_window, menu_bar, screens, shortcuts, title_bar, win32_window
+from makitop.ui import (
+    home,
+    main_window,
+    menu_bar,
+    scale,
+    screens,
+    shortcuts,
+    title_bar,
+    win32_window,
+)
 from makitop.ui.assets.style import COLORS, LOGO
-from makitop.ui.dialogs import import_media, message, project_file
+from makitop.ui.dialogs import import_media, message, project_file, unsaved_changes
 from makitop.ui.dialogs.export_video import ExportDialog
 from makitop.ui.native_cursor import NativeCursor
 from makitop.ui.panels import effects as effects_panel
@@ -25,8 +34,8 @@ from makitop.ui.panels import timeline as timeline_panel
 from makitop.ui.panels import transitions as transitions_panel
 
 TITLE = f"Makitop {__version__}"
-DEFAULT_WIDTH = 1660
-DEFAULT_HEIGHT = 800
+DEFAULT_WIDTH = scale.px(1660)
+DEFAULT_HEIGHT = scale.px(800)
 MENU_RECENT_COUNT = 10
 
 log = logging.getLogger(__name__)
@@ -93,6 +102,7 @@ def main() -> None:
     export_dialog = None
     try:
         dpg.configure_app(manual_callback_management=True)
+        scale.apply_base_style()
         export_dialog = ExportDialog(session, executor)
         main_window.build(
             actions={
@@ -108,11 +118,16 @@ def main() -> None:
             playback_controller=playback_controller,
             on_media_selected=select_media,
             on_add_to_timeline=on_add_to_timeline,
-            block_shortcuts=export_dialog.blocks_editor,
+            block_shortcuts=lambda: export_dialog.blocks_editor() or unsaved_changes.blocks_editor(),
             on_add_text=on_add_text,
             on_close=project_file.quit_app,
         )
-        home.create(on_new=project_file.new_project, on_open=project_file.open_dialog)
+        def remove_recent(path) -> None:
+            session.recent.remove(path)
+            _refresh_title_and_projects(session)
+
+        home.create(on_new=project_file.new_project, on_open=project_file.open_dialog,
+                    on_remove=remove_recent, executor=executor)
         import_media.create(on_files_selected=importer.import_files)
 
         _SEEK_STEP = 5.0
@@ -169,7 +184,7 @@ def main() -> None:
         properties.bind(editor, composition_error)
         timeline_panel.bind(editor, composition_error)
         effects_panel.bind(apply_effect)
-        transitions_panel.bind(properties.apply_transition)
+        transitions_panel.bind(timeline_panel.apply_transition)
         editor.on_refresh = refresh_editor
         editor.show_montage(0)
         project_file.create(session)
@@ -220,6 +235,8 @@ def main() -> None:
         while dpg.is_dearpygui_running():
             dpg.run_callbacks(dpg.get_callback_queue())
             title_bar.tick()
+            if screens.home_shown():
+                home.tick()
 
             current_time = playback_controller.current_time()
             editor.sync_playhead()
@@ -238,14 +255,16 @@ def main() -> None:
                     _poll_error_shown = True
                     message.show("Lecture impossible", str(exc))
 
-            editor_blocked = export_dialog.blocks_editor()
+            editor_blocked = export_dialog.blocks_editor() or unsaved_changes.blocks_editor()
             if not editor_blocked:
                 timeline_panel.tick()
                 media_panel.tick()
                 text_presets.tick()
             export_dialog.tick()
+            unsaved_changes.tick()
             if native_cursor and not editor_blocked and not screens.home_shown():
-                cue = timeline_panel.pointer_cue() or preview.pointer_cue()
+                cue = (timeline_panel.pointer_cue() or timeline_panel.transition_pointer()
+                       or preview.pointer_cue())
             else:
                 cue = None
             if native_cursor:

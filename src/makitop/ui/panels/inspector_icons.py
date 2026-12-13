@@ -4,8 +4,9 @@ import dearpygui.dearpygui as dpg
 import numpy as np
 
 from makitop.ui.panels.transport_icons import _triangle, icon_rgba
+from makitop.ui.scale import px
 
-ICON_SIZE = 14
+ICON_SIZE = px(14)
 NAMES = ("chevron_down", "chevron_right", "reset", "close")
 REGISTRY = "inspector_texture_registry"
 

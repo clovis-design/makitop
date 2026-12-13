@@ -137,12 +137,26 @@ dans **Transitions**. Le catalogue couvre les préréglages vidéo de
 balayages, glissements, iris, diagonales, bandes, zoom et autres effets.
 Les préréglages disponibles dépendent de la version de FFmpeg fournie par PyAV.
 
-Le repère **T** indique la zone dans la timeline. Dans **Propriétés →
-Transition**, modifiez sa durée ou retirez-la. Les clips ne sont pas déplacés :
-sur une coupe, la transition est centrée sur la jonction ; quand les clips se
-chevauchent, elle démarre au début du chevauchement. Sa durée est limitée par
-la place disponible. Le lecteur et l’export utilisent le même rendu, y compris
-le fondu audio lorsque les sources ont du son.
+Chaque clic ajoute une transition au même clip d’arrivée. Par exemple, cliquez
+sur **Poussée ←**, puis **Fondu enchaîné** pour combiner le glissement et le
+fondu. Cliquez sur le rectangle vertical à la jonction. Si les clips sont sur
+deux pistes, cliquez sur l’une des deux moitiés : elles représentent la même
+jonction. Le lecteur affiche le milieu de la transition et ses réglages apparaissent
+en tête du panneau **Propriétés**, également accessible depuis le bouton de la timeline.
+Vous pouvez y saisir les deux durées en secondes et valider avec Entrée.
+Tirez la barre sur le clip sortant pour régler le temps avant la coupe,
+et celle du clip entrant pour régler le temps après. Les durées en secondes
+s’affichent dans la timeline pendant le geste. Les autres transitions de la pile
+gardent leurs réglages. La liste numérotée de la timeline permet de choisir la
+transition à régler, de la déplacer avec **Monter / Descendre** ou de la retirer.
+
+À l’ajout, le placement reste automatique. Les clips ne sont pas déplacés :
+sur une coupe, la transition est centrée si possible, puis décalée ou raccourcie
+selon les images disponibles avant et après les points de coupe. Quand les clips
+se chevauchent, elle démarre au début du chevauchement. Pour garder les deux
+vidéos en mouvement quand les rushs sont utilisés en entier, faites-les se
+chevaucher : sans images supplémentaires, le lecteur doit maintenir les images
+de bord. L’export utilise le même rendu que le lecteur, y compris le fondu audio.
 
 ## Exporter en MP4
 
