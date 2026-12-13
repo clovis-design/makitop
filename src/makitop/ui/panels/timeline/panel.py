@@ -72,6 +72,7 @@ _COLOR_CURSOR = (255, 255, 255, 55)
 _COLOR_TRANSITION = (255, 210, 150)
 _COLOR_TRANSITION_HOVER = (255, 245, 205)
 _COLOR_TRANSITION_DRAG = (255, 225, 130)
+_COLOR_GAP_HOVER = (255, 100, 80, 55)
 
 # ── État ──────────────────────────────────────────────────────────────────────
 # _tracks[0] = piste en haut (priorité la plus haute dans le lecteur)
@@ -103,6 +104,9 @@ _selected_keyframe = None
 _transition_spans = ()
 _transition_index = 0
 _transition_action = None
+_on_close_gap = None
+_gap_icon_bbox: tuple | None = None   # (x1, y1, x2, y2) coords contenu
+_gap_pending: tuple | None = None     # (gap_start, gap_end, clips_after) du gap survolé
 _transition_drag = None
 _transition_pointer = None
 _focus_junction = None
@@ -535,6 +539,11 @@ def bind_text_drop(fn) -> None:
     _on_text_drop = fn
 
 
+def bind_close_gap(fn) -> None:
+    global _on_close_gap
+    _on_close_gap = fn
+
+
 def bind_keyframes(on_select, on_move, on_add=None):
     global _on_key_select, _on_key_move, _on_key_add
     _on_key_select, _on_key_move, _on_key_add = on_select, on_move, on_add
@@ -588,6 +597,7 @@ def tick() -> None:
     global _drag_keyframe, _incompatible_drop_target, _drag_started
     global _resize_clip, _resize_edge, _resize_started, _resize_orig_start, _resize_orig_data, _resize_orig_edge_time
     global _transition_drag, _transition_pointer
+    global _gap_icon_bbox, _gap_pending
     _transition_pointer = None
     if _pending_fit_zoom:
         _apply_fit_zoom()
@@ -777,6 +787,13 @@ def tick() -> None:
             elif (kf_hit := _in_keyframe_area(local_x, local_y)):
                 if _on_key_add is not None:
                     _on_key_add(kf_hit[0], kf_hit[1])
+            elif (_gap_icon_bbox is not None and _gap_pending is not None
+                  and _gap_icon_bbox[0] <= local_x <= _gap_icon_bbox[2]
+                  and _gap_icon_bbox[1] <= local_y <= _gap_icon_bbox[3]):
+                # Clic sur icône de suppression de gap
+                g_start, g_end, clips_after = _gap_pending
+                if _on_close_gap is not None:
+                    _on_close_gap(clips_after, g_end - g_start)
             else:
                 # Clic sur zone vide : désélectionner + seek
                 if _selected_clip is not None:
@@ -932,6 +949,40 @@ def tick() -> None:
                     thickness=px(1),
                     parent=_CURSOR_LAYER,
                 )
+
+        # Indicateur de gap
+        if hovered and not active and local_x >= 0:
+            gap = _gap_at(local_x)
+            if gap is not None:
+                g_start, g_end, g_clips_after = gap
+                x1 = int(g_start * _px_per_sec)
+                x2 = int(g_end * _px_per_sec)
+                total_h = _content_height()
+                dpg.draw_rectangle(
+                    (x1, 0), (x2, total_h),
+                    fill=_COLOR_GAP_HOVER,
+                    color=(0, 0, 0, 0),
+                    parent=_GHOST_LAYER,
+                )
+                ico = icons.ICON_SIZE
+                scroll_y = dpg.get_y_scroll(_SCROLL_TAG)
+                viewport_h = dpg.get_item_rect_size(_SCROLL_TAG)[1]
+                visible_mid_y = scroll_y + viewport_h / 2
+                ico_x = (x1 + x2) / 2 - ico / 2
+                ico_y = visible_mid_y - ico / 2
+                dpg.draw_image(
+                    icons.texture_tag("delete"),
+                    (ico_x, ico_y), (ico_x + ico, ico_y + ico),
+                    parent=_GHOST_LAYER,
+                )
+                _gap_icon_bbox = (ico_x, ico_y, ico_x + ico, ico_y + ico)
+                _gap_pending = (g_start, g_end, g_clips_after)
+            else:
+                _gap_icon_bbox = None
+                _gap_pending = None
+        else:
+            _gap_icon_bbox = None
+            _gap_pending = None
     else:
         dpg.delete_item(_CURSOR_LAYER, children_only=True)
 
@@ -1092,6 +1143,35 @@ def _key_positions():
             yield key, x, y
 
 
+def _global_gaps():
+    """Intervalles de temps vides sur toutes les pistes : (gap_start, gap_end, clips_after)."""
+    all_clips = [c for row in _tracks for c in row]
+    if not all_clips:
+        return []
+    gaps = []
+    for end_t in sorted({0.0} | {c.timeline_end for c in all_clips}):
+        candidates = [c.timeline_start for c in all_clips if c.timeline_start > end_t + 1e-8]
+        if not candidates:
+            continue
+        next_start = min(candidates)
+        if any(c.timeline_start < next_start - 1e-8 and c.timeline_end > end_t + 1e-8
+               for c in all_clips):
+            continue
+        if next_start - end_t >= 1.0 / _px_per_sec:
+            clips_after = [c for c in all_clips if c.timeline_start >= next_start - 1e-8]
+            gaps.append((end_t, next_start, clips_after))
+    return gaps
+
+
+def _gap_at(local_x: float):
+    """Renvoie (gap_start, gap_end, clips_after) si x est dans un gap global, sinon None."""
+    time = local_x / _px_per_sec
+    for gap_start, gap_end, clips_after in _global_gaps():
+        if gap_start <= time < gap_end:
+            return (gap_start, gap_end, clips_after)
+    return None
+
+
 def _resize_edge_at(x: float, y: float):
     """Renvoie (clip, 'left'|'right') si le clic est sur un bord redimensionnable, sinon None."""
     clip_h = _TRACK_H - px(8)
@@ -1135,7 +1215,7 @@ def _snap_time(t: float, exclude_clip=None) -> tuple[float, float | None]:
 
 
 def pointer_cue():
-    """Renvoie un cue de curseur resize si l'on survole/redimensionne un bord de clip."""
+    """Renvoie un cue de curseur si l'on survole un bord de clip ou une icône de gap."""
     if _resize_clip is not None:
         return "resize", 0
     if not dpg.does_item_exist(_DRAWLIST_TAG):
@@ -1147,8 +1227,14 @@ def pointer_cue():
     if "rect_min" not in dl_state:
         return None
     dl_min = dl_state["rect_min"]
-    if _resize_edge_at(mx - dl_min[0], my - dl_min[1]):
+    local_x = mx - dl_min[0]
+    local_y = my - dl_min[1]
+    if _resize_edge_at(local_x, local_y):
         return "resize", 0
+    if (_gap_icon_bbox is not None
+            and _gap_icon_bbox[0] <= local_x <= _gap_icon_bbox[2]
+            and _gap_icon_bbox[1] <= local_y <= _gap_icon_bbox[3]):
+        return "pointer", 0
     return None
 
 

@@ -672,6 +672,12 @@ class CompositionEditor:
         self.selected_id = new_id
         self._edited(new_start)
 
+    def close_gap(self, clips_after, gap_duration: float) -> None:
+        self.push_undo()
+        for clip in clips_after:
+            clip.timeline_start -= gap_duration
+        self._edited()
+
     def duplicate_selected(self):
         clip = self.selected
         if clip is None:
