@@ -506,9 +506,15 @@ def refresh():
         _refresh_text(clip)
         _refresh_keyframes(clip)
         return
-    if text_tab_active:
-        dpg.set_value(TABS, TAB_VIDEO)
     is_image = isinstance(clip, ImageClip)
+    is_audio = clip.media.kind == MediaKind.AUDIO
+    for tab in (TAB_VIDEO, TAB_EFFECTS):
+        dpg.configure_item(tab, show=not is_audio)
+    if text_tab_active or (is_audio and dpg.get_value(TABS) in (
+        TAB_VIDEO, dpg.get_alias_id(TAB_VIDEO),
+        TAB_EFFECTS, dpg.get_alias_id(TAB_EFFECTS),
+    )):
+        dpg.set_value(TABS, TAB_AUDIO if is_audio else TAB_VIDEO)
     dpg.set_value("clip_subtitle", _subtitle(clip))
     dpg.set_value("clip_track", clip.track + 1)
     dpg.set_value("clip_start", clip.timeline_start)
@@ -524,7 +530,7 @@ def refresh():
         minutes, seconds = divmod(round(clip.duration, 2), 60)
         duration = f"{int(minutes)} min {seconds:05.2f} s" if minutes else f"{seconds:.2f} s"
         dpg.set_value("clip_speed_duration", duration)
-    dpg.configure_item("clip_geometry", show=clip.media.kind != MediaKind.AUDIO)
+    dpg.configure_item("clip_geometry", show=not is_audio)
     _refresh_geometry(clip.transform)
     has_audio = clip.media.has_audio and not is_image
     dpg.configure_item(TAB_AUDIO, show=has_audio)

@@ -576,6 +576,9 @@ def _draw_selection():
     clip = _editor.selected if _editor is not None else None
     if clip is not None and not (clip.timeline_start <= _time < clip.timeline_end):
         clip = None
+    if (clip is not None and not isinstance(clip, TextClip)
+            and clip.media.kind == MediaKind.AUDIO):
+        clip = None
     bounds = _bounds(clip) if clip is not None else None
     empty = _is_empty()
     crop = _crop_enabled(clip)
