@@ -21,19 +21,21 @@ SaveThen = Callable[[Callable[[], None]], None]
 _session: ProjectSession | None = None
 _save: SaveThen | None = None
 _pending: Callable[[], None] | None = None
+_pending_frames: int = 0  # affichage différé pour éviter la fermeture immédiate par DPG
 
 
 def create(session: ProjectSession, save: SaveThen) -> None:
     global _session, _save
     _session, _save = session, save
-    # Pas modale : une fenêtre modale ouverte depuis un menu qui se ferme est aussitôt
-    # refermée par Dear PyGui (même problème que pour les erreurs d'import).
+    # modal=True mais affiché avec un délai d'1 frame : ouvrir une modale pendant la
+    # fermeture d'un menu la referme aussitôt dans Dear PyGui.
     with dpg.window(
         tag=TAG,
         label="Modifications non enregistrées",
         show=False,
         no_collapse=True,
         autosize=True,
+        modal=True,
         on_close=_cancel,
     ):
         dpg.add_text("", tag=TEXT_TAG, wrap=WIDTH - 20)
@@ -46,7 +48,7 @@ def create(session: ProjectSession, save: SaveThen) -> None:
 
 def confirm(then: Callable[[], None]) -> None:
     """Appelle `then` tout de suite si rien n'est à enregistrer ; sinon demande d'abord."""
-    global _pending
+    global _pending, _pending_frames
     if _session is None or not _session.dirty:
         then()
         return
@@ -56,9 +58,21 @@ def confirm(then: Callable[[], None]) -> None:
         f"Enregistrer les modifications de « {_session.project.name} » ?\n"
         "Sinon, elles seront perdues.",
     )
-    center_window(TAG, WIDTH, HEIGHT)
-    dpg.show_item(TAG)
-    dpg.focus_item(TAG)
+    _pending_frames = 2  # afficher après fermeture du menu (évite la refermeture immédiate)
+
+
+def blocks_editor() -> bool:
+    return _pending_frames > 0 or (_pending is not None and dpg.is_item_shown(TAG))
+
+
+def tick() -> None:
+    global _pending_frames
+    if _pending_frames > 0:
+        _pending_frames -= 1
+        if _pending_frames == 0:
+            center_window(TAG, WIDTH, HEIGHT)
+            dpg.show_item(TAG)
+            dpg.focus_item(TAG)
 
 
 def _take_pending() -> Callable[[], None] | None:

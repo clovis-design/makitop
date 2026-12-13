@@ -518,6 +518,8 @@ class CompositionEditor:
             c for c in timeline.clips
             if c.timeline_start + 1e-6 < t < c.timeline_end - 1e-6
         ]
+        if self.selected_id is not None:
+            clips_to_split = [c for c in clips_to_split if c.id == self.selected_id]
         if not clips_to_split:
             return
         self.push_undo()

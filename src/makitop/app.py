@@ -15,7 +15,7 @@ from makitop.model.media import Media
 from makitop.storage.recent import RecentProjects, config_dir
 from makitop.ui import home, main_window, menu_bar, screens, shortcuts, title_bar, win32_window
 from makitop.ui.assets.style import COLORS, LOGO
-from makitop.ui.dialogs import import_media, message, project_file
+from makitop.ui.dialogs import import_media, message, project_file, unsaved_changes
 from makitop.ui.dialogs.export_video import ExportDialog
 from makitop.ui.native_cursor import NativeCursor
 from makitop.ui.panels import effects as effects_panel
@@ -108,7 +108,7 @@ def main() -> None:
             playback_controller=playback_controller,
             on_media_selected=select_media,
             on_add_to_timeline=on_add_to_timeline,
-            block_shortcuts=export_dialog.blocks_editor,
+            block_shortcuts=lambda: export_dialog.blocks_editor() or unsaved_changes.blocks_editor(),
             on_add_text=on_add_text,
             on_close=project_file.quit_app,
         )
@@ -238,12 +238,13 @@ def main() -> None:
                     _poll_error_shown = True
                     message.show("Lecture impossible", str(exc))
 
-            editor_blocked = export_dialog.blocks_editor()
+            editor_blocked = export_dialog.blocks_editor() or unsaved_changes.blocks_editor()
             if not editor_blocked:
                 timeline_panel.tick()
                 media_panel.tick()
                 text_presets.tick()
             export_dialog.tick()
+            unsaved_changes.tick()
             if native_cursor and not editor_blocked and not screens.home_shown():
                 cue = timeline_panel.pointer_cue() or preview.pointer_cue()
             else:
