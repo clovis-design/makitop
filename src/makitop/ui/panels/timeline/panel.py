@@ -4,6 +4,7 @@ import dearpygui.dearpygui as dpg
 
 from makitop.media.thumbnails import THUMB_H, THUMB_W
 from makitop.model.keyframes import PROPERTIES
+from makitop.model.media import MediaKind
 from makitop.model.timeline import BaseClip, ImageClip, MediaClip, TextClip
 from makitop.model.transitions import CATALOG, MAX_DURATION, MIN_DURATION
 from makitop.ui.assets.style import COLORS
@@ -31,6 +32,12 @@ _STATIC_LAYER = "timeline_static_layer"
 _GHOST_LAYER = "timeline_ghost_layer"
 _PLAYHEAD_LAYER = "timeline_playhead_layer"
 _CURSOR_LAYER = "timeline_cursor_layer"
+_RULER_TAG = "timeline_ruler_panel"
+_RULER_DRAWLIST_TAG = "timeline_ruler_drawlist"
+_RULER_STATIC_LAYER = "timeline_ruler_static_layer"
+_RULER_CURSOR_LAYER = "timeline_ruler_cursor_layer"
+_LEFT_COL_TAG = "timeline_left_col"
+_RIGHT_COL_TAG = "timeline_right_col"
 
 # ── Dimensions ────────────────────────────────────────────────────────────────
 _HEADER_W = px(130) # largeur colonne labels (gauche, fixe)
@@ -64,9 +71,12 @@ _COLOR_FX_BADGE = (140, 90, 220, 230)
 _COLOR_KEY_BADGE = (30, 110, 145, 245)
 _COLOR_PLAYHEAD = (210, 60, 60, 255)
 _COLOR_CURSOR = (255, 255, 255, 55)
+_COLOR_AUDIO_FILL = (35, 140, 100, 210)
+_COLOR_AUDIO_BORDER = (65, 185, 140, 255)
 _COLOR_TRANSITION = (255, 210, 150)
 _COLOR_TRANSITION_HOVER = (255, 245, 205)
 _COLOR_TRANSITION_DRAG = (255, 225, 130)
+_COLOR_GAP_HOVER = (255, 100, 80, 55)
 
 # ── État ──────────────────────────────────────────────────────────────────────
 # _tracks[0] = piste en haut (priorité la plus haute dans le lecteur)
@@ -98,6 +108,10 @@ _selected_keyframe = None
 _transition_spans = ()
 _transition_index = 0
 _transition_action = None
+_on_close_gap = None
+_gap_icon_bbox: tuple | None = None   # (x1, y1, x2, y2) coords contenu
+_gap_pending: tuple | None = None     # (gap_start, gap_end, clips_after) du gap survolé
+_ruler_dragging: bool = False
 _transition_drag = None
 _transition_pointer = None
 _focus_junction = None
@@ -213,38 +227,54 @@ def create() -> None:
 
         # ── Zone principale : labels (fixe) + timeline (scrollable) ───────────
         with dpg.group(horizontal=True, tag=_MAIN_GROUP_TAG):
-            with dpg.child_window(
-                tag=_HEADERS_TAG,
-                width=_HEADER_W,
-                height=-1,
-                border=False,
-                no_scrollbar=True,
-                no_scroll_with_mouse=True,
-            ):
-                dpg.add_spacer(height=_RULER_H)
-                dpg.add_text("Vidéo", indent=px(8))
+            # Colonne gauche : spacer règle (fixe) + entêtes de pistes (scroll vertical)
+            with dpg.group(tag=_LEFT_COL_TAG):
+                with dpg.child_window(width=_HEADER_W, height=_RULER_H,
+                                      border=False, no_scrollbar=True, no_scroll_with_mouse=True):
+                    pass
+                with dpg.child_window(
+                    tag=_HEADERS_TAG,
+                    width=_HEADER_W,
+                    height=-1,
+                    border=False,
+                    no_scrollbar=True,
+                    no_scroll_with_mouse=True,
+                ):
+                    pass
 
-            with dpg.child_window(
-                tag=_SCROLL_TAG,
-                width=-1,
-                height=-1,
-                horizontal_scrollbar=True,
-                border=False,
-            ):
-                dpg.add_drawlist(
-                    tag=_DRAWLIST_TAG,
-                    width=_MIN_CONTENT_W,
-                    height=_content_height(),
-                )
-                dpg.add_draw_layer(tag=_STATIC_LAYER, parent=_DRAWLIST_TAG)
-                dpg.add_draw_layer(tag=_GHOST_LAYER, parent=_DRAWLIST_TAG)
-                dpg.add_draw_layer(tag=_PLAYHEAD_LAYER, parent=_DRAWLIST_TAG)
-                dpg.add_draw_layer(tag=_CURSOR_LAYER, parent=_DRAWLIST_TAG)
+            # Colonne droite : règle (fixe) + clips (scroll horizontal + vertical)
+            with dpg.group(tag=_RIGHT_COL_TAG):
+                with dpg.child_window(tag=_RULER_TAG, width=-1, height=_RULER_H,
+                                      border=False, no_scrollbar=True, no_scroll_with_mouse=True):
+                    dpg.add_drawlist(tag=_RULER_DRAWLIST_TAG,
+                                     width=_MIN_CONTENT_W, height=_RULER_H)
+                    dpg.add_draw_layer(tag=_RULER_STATIC_LAYER, parent=_RULER_DRAWLIST_TAG)
+                    dpg.add_draw_layer(tag=_RULER_CURSOR_LAYER, parent=_RULER_DRAWLIST_TAG)
+                with dpg.child_window(
+                    tag=_SCROLL_TAG,
+                    width=-1,
+                    height=-1,
+                    horizontal_scrollbar=True,
+                    border=False,
+                ):
+                    dpg.add_drawlist(
+                        tag=_DRAWLIST_TAG,
+                        width=_MIN_CONTENT_W,
+                        height=_content_height(),
+                    )
+                    dpg.add_draw_layer(tag=_STATIC_LAYER, parent=_DRAWLIST_TAG)
+                    dpg.add_draw_layer(tag=_GHOST_LAYER, parent=_DRAWLIST_TAG)
+                    dpg.add_draw_layer(tag=_PLAYHEAD_LAYER, parent=_DRAWLIST_TAG)
+                    dpg.add_draw_layer(tag=_CURSOR_LAYER, parent=_DRAWLIST_TAG)
 
     with dpg.theme() as headers_theme, dpg.theme_component(dpg.mvAll):
         dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, px(8), 0)
     dpg.bind_item_theme(_HEADERS_TAG, headers_theme)
     dpg.bind_item_theme(_TOOLBAR_TAG, _TOOLBAR_THEME)
+    with dpg.theme() as col_theme, dpg.theme_component(dpg.mvAll):
+        dpg.add_theme_style(dpg.mvStyleVar_ItemSpacing, 0, 0)
+    dpg.bind_item_theme(_LEFT_COL_TAG, col_theme)
+    dpg.bind_item_theme(_RIGHT_COL_TAG, col_theme)
     dpg.bind_item_handler_registry(TAG, _HANDLER_TAG)
 
 
@@ -515,6 +545,11 @@ def bind_text_drop(fn) -> None:
     _on_text_drop = fn
 
 
+def bind_close_gap(fn) -> None:
+    global _on_close_gap
+    _on_close_gap = fn
+
+
 def bind_keyframes(on_select, on_move, on_add=None):
     global _on_key_select, _on_key_move, _on_key_add
     _on_key_select, _on_key_move, _on_key_add = on_select, on_move, on_add
@@ -568,6 +603,8 @@ def tick() -> None:
     global _drag_keyframe, _incompatible_drop_target, _drag_started
     global _resize_clip, _resize_edge, _resize_started, _resize_orig_start, _resize_orig_data, _resize_orig_edge_time
     global _transition_drag, _transition_pointer
+    global _gap_icon_bbox, _gap_pending
+    global _ruler_dragging
     _transition_pointer = None
     if _pending_fit_zoom:
         _apply_fit_zoom()
@@ -590,6 +627,9 @@ def tick() -> None:
     scroll_y = dpg.get_y_scroll(_SCROLL_TAG)
     if dpg.get_y_scroll(_HEADERS_TAG) != scroll_y:
         dpg.set_y_scroll(_HEADERS_TAG, scroll_y)
+    scroll_x = dpg.get_x_scroll(_SCROLL_TAG)
+    if dpg.does_item_exist(_RULER_TAG) and dpg.get_x_scroll(_RULER_TAG) != scroll_x:
+        dpg.set_x_scroll(_RULER_TAG, scroll_x)
 
     hovered = dpg.is_item_hovered(_DRAWLIST_TAG)
     if _transition_drag is not None:
@@ -752,8 +792,16 @@ def tick() -> None:
                     if _on_select is not None:
                         _on_select(clip)
             elif (kf_hit := _in_keyframe_area(local_x, local_y)):
-                if _on_key_add is not None:
+                if (_on_key_add is not None
+                        and dpg.is_mouse_button_double_clicked(dpg.mvMouseButton_Left)):
                     _on_key_add(kf_hit[0], kf_hit[1])
+            elif (_gap_icon_bbox is not None and _gap_pending is not None
+                  and _gap_icon_bbox[0] <= local_x <= _gap_icon_bbox[2]
+                  and _gap_icon_bbox[1] <= local_y <= _gap_icon_bbox[3]):
+                # Clic sur icône de suppression de gap
+                g_start, g_end, clips_after = _gap_pending
+                if _on_close_gap is not None:
+                    _on_close_gap(clips_after, g_end - g_start)
             else:
                 # Clic sur zone vide : désélectionner + seek
                 if _selected_clip is not None:
@@ -834,10 +882,22 @@ def tick() -> None:
             target_row = min(_row_at(local_y), len(_tracks) - 1)
             current_row = next((i for i, row in enumerate(_tracks) if _drag_clip in row), None)
             drag_is_text = isinstance(_drag_clip, TextClip)
+            drag_is_audio = (not drag_is_text and isinstance(_drag_clip, MediaClip)
+                             and _drag_clip.media.kind == MediaKind.AUDIO)
+
+            def _row_kind(row):
+                if all(isinstance(c, TextClip) for c in row):
+                    return "text"
+                if all(isinstance(c, MediaClip) and c.media.kind == MediaKind.AUDIO
+                       for c in row):
+                    return "audio"
+                return "video"
+
+            drag_kind = "text" if drag_is_text else "audio" if drag_is_audio else "video"
             target_compatible = (
                 target_row >= len(_tracks)
                 or not _tracks[target_row]
-                or all(isinstance(c, TextClip) for c in _tracks[target_row]) == drag_is_text
+                or _row_kind(_tracks[target_row]) == drag_kind
             )
             if current_row is not None and target_row != current_row and target_compatible:
                 _incompatible_drop_target = None
@@ -909,8 +969,65 @@ def tick() -> None:
                     thickness=px(1),
                     parent=_CURSOR_LAYER,
                 )
+
+        # Indicateur de gap
+        if hovered and not active and local_x >= 0:
+            gap = _gap_at(local_x)
+            if gap is not None:
+                g_start, g_end, g_clips_after = gap
+                x1 = int(g_start * _px_per_sec)
+                x2 = int(g_end * _px_per_sec)
+                total_h = _content_height()
+                dpg.draw_rectangle(
+                    (x1, 0), (x2, total_h),
+                    fill=_COLOR_GAP_HOVER,
+                    color=(0, 0, 0, 0),
+                    parent=_GHOST_LAYER,
+                )
+                ico = icons.ICON_SIZE
+                scroll_y = dpg.get_y_scroll(_SCROLL_TAG)
+                viewport_h = dpg.get_item_rect_size(_SCROLL_TAG)[1]
+                visible_mid_y = scroll_y + viewport_h / 2
+                ico_x = (x1 + x2) / 2 - ico / 2
+                ico_y = visible_mid_y - ico / 2
+                dpg.draw_image(
+                    icons.texture_tag("delete"),
+                    (ico_x, ico_y), (ico_x + ico, ico_y + ico),
+                    parent=_GHOST_LAYER,
+                )
+                _gap_icon_bbox = (ico_x, ico_y, ico_x + ico, ico_y + ico)
+                _gap_pending = (g_start, g_end, g_clips_after)
+            else:
+                _gap_icon_bbox = None
+                _gap_pending = None
+        else:
+            _gap_icon_bbox = None
+            _gap_pending = None
     else:
         dpg.delete_item(_CURSOR_LAYER, children_only=True)
+
+    # Seek et aperçu curseur via la règle temporelle (séparée depuis B3)
+    ruler_hovered = (dpg.does_item_exist(_RULER_DRAWLIST_TAG)
+                     and dpg.is_item_hovered(_RULER_DRAWLIST_TAG))
+    if ruler_hovered and btn_down:
+        _ruler_dragging = True
+    elif not btn_down:
+        _ruler_dragging = False
+    dpg.delete_item(_RULER_CURSOR_LAYER, children_only=True)
+    if ruler_hovered or _ruler_dragging:
+        mx, my = dpg.get_mouse_pos(local=False)
+        ruler_state = dpg.get_item_state(_RULER_DRAWLIST_TAG)
+        if "rect_min" in ruler_state:
+            ruler_x = mx - ruler_state["rect_min"][0]
+            if ruler_x >= 0:
+                if _ruler_dragging and _on_seek is not None:
+                    _on_seek(max(0.0, ruler_x / _px_per_sec))
+                dpg.draw_line(
+                    (ruler_x, 0), (ruler_x, _RULER_H),
+                    color=_COLOR_CURSOR,
+                    thickness=1,
+                    parent=_RULER_CURSOR_LAYER,
+                )
 
 
 def _move_track(row: int, direction: int) -> None:
@@ -997,7 +1114,7 @@ def toggle_keyframes() -> None:
 # ── Taille ────────────────────────────────────────────────────────────────────
 
 def _content_height() -> int:
-    tracks_h = _RULER_H + (sum(_row_height(i) for i in range(len(_tracks))) or _TRACK_H)
+    tracks_h = sum(_row_height(i) for i in range(len(_tracks))) or _TRACK_H
     if dpg.does_item_exist(_SCROLL_TAG):
         visible_h = dpg.get_item_rect_size(_SCROLL_TAG)[1]
         return max(tracks_h, visible_h)
@@ -1038,11 +1155,11 @@ def _row_height(row_idx):
 
 
 def _row_top(row_idx):
-    return _RULER_H + sum(_row_height(i) for i in range(row_idx))
+    return sum(_row_height(i) for i in range(row_idx))
 
 
 def _row_at(y):
-    top = _RULER_H
+    top = 0
     for i in range(len(_tracks)):
         top += _row_height(i)
         if y < top:
@@ -1067,6 +1184,35 @@ def _key_positions():
             x = (clip.timeline_start + time) * _px_per_sec
             y = top + clip.keyframe_properties.index(key.property) * _KEY_ROW_H
             yield key, x, y
+
+
+def _global_gaps():
+    """Intervalles de temps vides sur toutes les pistes : (gap_start, gap_end, clips_after)."""
+    all_clips = [c for row in _tracks for c in row]
+    if not all_clips:
+        return []
+    gaps = []
+    for end_t in sorted({0.0} | {c.timeline_end for c in all_clips}):
+        candidates = [c.timeline_start for c in all_clips if c.timeline_start > end_t + 1e-8]
+        if not candidates:
+            continue
+        next_start = min(candidates)
+        if any(c.timeline_start < next_start - 1e-8 and c.timeline_end > end_t + 1e-8
+               for c in all_clips):
+            continue
+        if next_start - end_t >= 1.0 / _px_per_sec:
+            clips_after = [c for c in all_clips if c.timeline_start >= next_start - 1e-8]
+            gaps.append((end_t, next_start, clips_after))
+    return gaps
+
+
+def _gap_at(local_x: float):
+    """Renvoie (gap_start, gap_end, clips_after) si x est dans un gap global, sinon None."""
+    time = local_x / _px_per_sec
+    for gap_start, gap_end, clips_after in _global_gaps():
+        if gap_start <= time < gap_end:
+            return (gap_start, gap_end, clips_after)
+    return None
 
 
 def _resize_edge_at(x: float, y: float):
@@ -1112,7 +1258,7 @@ def _snap_time(t: float, exclude_clip=None) -> tuple[float, float | None]:
 
 
 def pointer_cue():
-    """Renvoie un cue de curseur resize si l'on survole/redimensionne un bord de clip."""
+    """Renvoie un cue de curseur si l'on survole un bord de clip ou une icône de gap."""
     if _resize_clip is not None:
         return "resize", 0
     if not dpg.does_item_exist(_DRAWLIST_TAG):
@@ -1124,8 +1270,14 @@ def pointer_cue():
     if "rect_min" not in dl_state:
         return None
     dl_min = dl_state["rect_min"]
-    if _resize_edge_at(mx - dl_min[0], my - dl_min[1]):
+    local_x = mx - dl_min[0]
+    local_y = my - dl_min[1]
+    if _resize_edge_at(local_x, local_y):
         return "resize", 0
+    if (_gap_icon_bbox is not None
+            and _gap_icon_bbox[0] <= local_x <= _gap_icon_bbox[2]
+            and _gap_icon_bbox[1] <= local_y <= _gap_icon_bbox[3]):
+        return "pointer", 0
     return None
 
 
@@ -1156,20 +1308,24 @@ def _redraw() -> None:
     _update_headers()
     w = _content_width()
     dpg.configure_item(_DRAWLIST_TAG, width=w, height=_content_height())
-    _draw_ruler(w)
+    if dpg.does_item_exist(_RULER_STATIC_LAYER):
+        dpg.delete_item(_RULER_STATIC_LAYER, children_only=True)
+        dpg.configure_item(_RULER_DRAWLIST_TAG, width=w)
+        _draw_ruler(w)
     if _tracks:
         _draw_clips()
     _redraw_playhead()
 
 
 def _redraw_static_only() -> None:
-    """Redessine règle + clips sans reconstruire les headers."""
+    """Redessine les clips sans reconstruire les headers ni la règle."""
     if not dpg.does_item_exist(_STATIC_LAYER) or not _all_clips():
         return
     dpg.delete_item(_STATIC_LAYER, children_only=True)
     w = _content_width()
     dpg.configure_item(_DRAWLIST_TAG, width=w, height=_content_height())
-    _draw_ruler(w)
+    if dpg.does_item_exist(_RULER_DRAWLIST_TAG):
+        dpg.configure_item(_RULER_DRAWLIST_TAG, width=w)
     _draw_clips()
 
 
@@ -1184,7 +1340,6 @@ def _update_headers() -> None:
     if not dpg.does_item_exist(_HEADERS_TAG):
         return
     dpg.delete_item(_HEADERS_TAG, children_only=True)
-    dpg.add_spacer(height=_RULER_H, parent=_HEADERS_TAG)
     for i, row in enumerate(_tracks):
         with dpg.child_window(
             height=_row_height(i),
@@ -1384,7 +1539,7 @@ def _draw_drag_ghost(target_row: int, new_start: float, incompatible: bool = Fal
     if snap_x is not None:
         total_h = _content_height()
         dpg.draw_line(
-            (snap_x, _RULER_H), (snap_x, total_h),
+            (snap_x, 0), (snap_x, total_h),
             color=(255, 255, 255, 180),
             thickness=px(1),
             parent=_GHOST_LAYER,
@@ -1468,7 +1623,7 @@ def _draw_ruler(total_w: int) -> None:
         (0, 0), (total_w, _RULER_H),
         fill=_COLOR_RULER_BG,
         color=(0, 0, 0, 0),
-        parent=_STATIC_LAYER,
+        parent=_RULER_STATIC_LAYER,
     )
     if _px_per_sec >= pxf(50):
         minor_step, major_step = 1, 5
@@ -1486,7 +1641,7 @@ def _draw_ruler(total_w: int) -> None:
         dpg.draw_line(
             (x, _RULER_H - tick_h), (x, _RULER_H),
             color=_COLOR_TICK,
-            parent=_STATIC_LAYER,
+            parent=_RULER_STATIC_LAYER,
         )
         if is_major:
             dpg.draw_text(
@@ -1494,7 +1649,7 @@ def _draw_ruler(total_w: int) -> None:
                 _format_time(s),
                 color=_COLOR_TICK_LABEL,
                 size=px(11),
-                parent=_STATIC_LAYER,
+                parent=_RULER_STATIC_LAYER,
             )
         s += minor_step
 
@@ -1510,18 +1665,25 @@ def _draw_clips() -> None:
             w = max(px(2), int(clip.duration * _px_per_sec))
 
             is_text = isinstance(clip, TextClip)
-            border = _COLOR_TEXT_BORDER if is_text else _COLOR_CLIP_BORDER
+            is_audio = (not is_text and isinstance(clip, MediaClip)
+                        and clip.media.kind == MediaKind.AUDIO)
+            if is_text:
+                fill, border = _COLOR_TEXT_FILL, _COLOR_TEXT_BORDER
+            elif is_audio:
+                fill, border = _COLOR_AUDIO_FILL, _COLOR_AUDIO_BORDER
+            else:
+                fill, border = _COLOR_CLIP_FILL, _COLOR_CLIP_BORDER
             if clip is _selected_clip:
                 border = _COLOR_CLIP_SELECTED
             dpg.draw_rectangle(
                 (x, clip_y), (x + w, clip_y + clip_h),
-                fill=_COLOR_TEXT_FILL if is_text else _COLOR_CLIP_FILL,
+                fill=fill,
                 color=border,
                 thickness=px(2) if clip is _selected_clip else px(1),
                 parent=_STATIC_LAYER,
             )
 
-            texture_tag = None if is_text else f"texture_{clip.media.id}"
+            texture_tag = None if (is_text or is_audio) else f"texture_{clip.media.id}"
             if texture_tag and w >= px(8) and dpg.does_item_exist(texture_tag):
                 img_w = min(th_w, w)
                 dpg.draw_image(

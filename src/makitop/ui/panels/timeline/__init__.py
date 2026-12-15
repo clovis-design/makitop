@@ -12,6 +12,7 @@ from makitop.ui.panels.timeline.panel import (
     bind_redo,
     update_undo_redo_buttons,
     bind_cut,
+    bind_close_gap,
     bind_delete,
     bind_duplicate,
     bind_paste,
@@ -83,6 +84,7 @@ def bind(editor, on_error=None) -> None:
     bind_zoom(editor.set_timeline_zoom)
     bind_get_dragging_media(media_panel.get_dragging_media)
     bind_media_drop(lambda media, start, row: _bridge_media_drop(editor, media, start, row))
+    bind_close_gap(lambda clips, duration: editor.close_gap(clips, duration))
     from makitop.ui.panels import text_presets
     bind_get_dragging_text(text_presets.get_dragging_text)
     bind_text_drop(lambda kind, start, row: _bridge_text_drop(editor, kind, start, row))

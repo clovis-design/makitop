@@ -131,6 +131,12 @@ class MediaClip(BaseClip):
                 math.inf if end is None else max(0, end - self.source_end) / self.speed)
 
     @property
+    def keyframe_properties(self):
+        if self.media.kind == MediaKind.AUDIO:
+            return ("volume",)
+        return super().keyframe_properties
+
+    @property
     def label(self) -> str:
         return self.media.name
 

@@ -59,10 +59,7 @@ def main() -> None:
         message.show("Composition", text)
 
     def select_media(media: Media) -> None:
-        try:
-            editor.add_media(media)
-        except ValueError as exc:
-            composition_error(str(exc))
+        pass  # sélection visuelle uniquement, l'ajout se fait au double-clic
 
     def on_add_to_timeline(media: Media) -> None:
         try:
@@ -203,6 +200,7 @@ def main() -> None:
             refresh_project_media()
 
         media_panel.bind_delete_media(_on_media_deleted)
+        media_panel.bind_double_click(on_add_to_timeline)
         importer.on_imported(media_panel.add_media)
         importer.on_imported(lambda _: session.mark_dirty())
         session.on_project_changed(lambda project: refresh_project_media())
