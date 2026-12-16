@@ -5,6 +5,7 @@ from itertools import pairwise
 import av
 import numpy as np
 
+from makitop.engine.effects import audio as audio_effects
 from makitop.model.keyframes import curve, interpolate
 from makitop.model.timeline import MAX_CLIP_SPEED, MediaClip
 
@@ -117,6 +118,8 @@ class TimelineAudioRenderer:
                 samples = _read_clip_audio(self.decoders[clip.id], clip,
                                            left - clip_start, right - left,
                                            handles=bool(in_span or out_span))
+                if audio_effects.has_audio_effects(clip.effects):
+                    samples = audio_effects.apply(samples, clip.effects)
                 points = curve(clip.keyframes, "volume")
                 if points or in_span or out_span:
                     # Enveloppe par échantillon, indépendante des blocs de lecture/export.

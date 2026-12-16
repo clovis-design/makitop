@@ -500,11 +500,10 @@ def refresh():
         return
     is_image = isinstance(clip, ImageClip)
     is_audio = clip.media.kind == MediaKind.AUDIO
-    for tab in (TAB_VIDEO, TAB_EFFECTS):
-        dpg.configure_item(tab, show=not is_audio)
+    dpg.configure_item(TAB_VIDEO, show=not is_audio)
+    dpg.configure_item(TAB_EFFECTS, show=True)
     if text_tab_active or (is_audio and dpg.get_value(TABS) in (
         TAB_VIDEO, dpg.get_alias_id(TAB_VIDEO),
-        TAB_EFFECTS, dpg.get_alias_id(TAB_EFFECTS),
     )):
         dpg.set_value(TABS, TAB_AUDIO if is_audio else TAB_VIDEO)
     dpg.set_value("clip_subtitle", _subtitle(clip))
