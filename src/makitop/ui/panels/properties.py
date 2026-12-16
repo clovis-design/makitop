@@ -53,6 +53,7 @@ _ANIMATED_CONTROLS = {
     **{f"clip_crop_{side}": _GEOMETRY_KEYS for side, _ in _CROP_SIDES},
     "inspector_reset_transform": _GEOMETRY_KEYS,
     "inspector_reset_crop": _GEOMETRY_KEYS,
+    "clip_opacity": {"opacity"},
     "clip_volume": {"volume"},
     "inspector_reset_volume": {"volume"},
     "clip_text_x": {"x"},
@@ -62,6 +63,7 @@ _ANIMATED_CONTROLS = {
 }
 _PRIMARY_KEYS = {
     "clip_zoom": "zoom", "clip_pos_x": "x", "clip_pos_y": "y", "clip_volume": "volume",
+    "clip_opacity": "opacity",
     **{f"clip_text_{field}": field for field, _ in _TEXT_BOX_FIELDS},
 }
 _LABEL_W = px(92)
@@ -103,15 +105,6 @@ def create() -> None:
             dpg.bind_item_font("clip_subtitle", "small_text_font")
         with dpg.group(tag="clip_properties", show=False):
             dpg.add_spacer(height=px(2))
-            with dpg.group(tag="junction_properties", show=False):
-                dpg.add_text("", tag="junction_title", wrap=0)
-                with _rows():
-                    for label, tag in (("Sortant (s)", "junction_before"),
-                                       ("Entrant (s)", "junction_after")):
-                        with _row(label):
-                            dpg.add_input_float(tag=tag, width=-1, step=0, format="%.3f",
-                                                on_enter=True, callback=_edit_junction)
-                dpg.add_separator()
             with dpg.tab_bar(tag=TABS):
                 with dpg.tab(label="Vidéo", tag=TAB_VIDEO):
                     _video_tab()
@@ -161,6 +154,10 @@ def _video_tab() -> None:
                                          "set_clip_orientation", flip_vertical=v))
                     with dpg.tooltip("clip_flip_vertical"):
                         dpg.add_text("Échange le haut et le bas de l’image.")
+                with _animated_row("Opacité", "clip_opacity"):
+                    dpg.add_slider_float(tag="clip_opacity", width=-1, min_value=0,
+                                         max_value=100, format="%.0f%%", clamped=True,
+                                         callback=lambda s, v: _set_opacity(v))
         with _section("crop", "Recadrage", on_reset=_reset_crop):
             with _rows():
                 for side, label in _CROP_SIDES:
@@ -230,13 +227,14 @@ def _effects_tab() -> None:
 
 
 def _transition_tab() -> None:
+    dpg.add_text("", tag="junction_title", wrap=0)
     dpg.add_text("", tag="prop_transition_name", wrap=0)
     dpg.add_text("", tag="prop_transition_info", wrap=0, color=COLORS["label_muted"])
     with _rows(), _row("Durée (s)"):
         dpg.add_input_float(tag="prop_transition_duration", width=-1, step=0, on_enter=True,
                             format="%.2f", min_value=MIN_DURATION, max_value=MAX_DURATION,
                             callback=lambda s, v: _action("set_transition_duration", v))
-    dpg.add_button(label="Retirer la transition", width=-1, tag="prop_transition_remove",
+    dpg.add_button(label="Supprimer la transition", width=-1, tag="prop_transition_remove",
                    callback=lambda: _action("remove_transition"))
 
 
@@ -453,14 +451,9 @@ def bind(editor, on_error):
     refresh()
 
 
-def _edit_junction():
-    _action("set_transition_sides", dpg.get_value("junction_before"),
-            dpg.get_value("junction_after"))
-
-
 def focus_junction():
-    dpg.set_y_scroll(TAG, 0)
-    dpg.focus_item("junction_before")
+    dpg.set_value(TABS, TAB_TRANSITION)
+    dpg.focus_item("prop_transition_duration")
 
 
 def apply_transition(kind):
@@ -480,17 +473,22 @@ def refresh():
         return
     transition = _editor.selected_transition
     span = _editor.selected_transition_span() if transition else None
-    dpg.configure_item("junction_properties", show=span is not None)
     has_transition = transition is not None
     dpg.configure_item(TAB_TRANSITION, show=has_transition)
     if span is not None:
         start, end = span.bounds_for(transition)
-        cut = clip.timeline_start
+        max_dur = min(span.outgoing.duration, span.incoming.duration) / 2
         dpg.set_value("junction_title", f"Transition : {TRANSITION_NAMES[transition.kind]}")
-        dpg.set_value("junction_before", max(0, cut - start))
-        dpg.set_value("junction_after", max(0, end - cut))
         dpg.set_value("prop_transition_name", TRANSITION_NAMES.get(transition.kind, str(transition.kind)))
+        dpg.configure_item("prop_transition_duration", max_value=max_dur)
         dpg.set_value("prop_transition_duration", end - start)
+    if _editor.transition_inspect_mode and span is not None:
+        for tab in (TAB_VIDEO, TAB_AUDIO, TAB_EFFECTS, TAB_TEXT, TAB_KEYFRAMES):
+            dpg.configure_item(tab, show=False)
+        dpg.set_value(TABS, TAB_TRANSITION)
+        dpg.configure_item("clip_remove", show=False)
+        return
+    dpg.configure_item("clip_remove", show=True)
     _refresh_animation_locks(clip)
     is_text = isinstance(clip, TextClip)
     for tab in (TAB_VIDEO, TAB_EFFECTS):
@@ -508,11 +506,10 @@ def refresh():
         return
     is_image = isinstance(clip, ImageClip)
     is_audio = clip.media.kind == MediaKind.AUDIO
-    for tab in (TAB_VIDEO, TAB_EFFECTS):
-        dpg.configure_item(tab, show=not is_audio)
+    dpg.configure_item(TAB_VIDEO, show=not is_audio, label="Image" if is_image else "Vidéo")
+    dpg.configure_item(TAB_EFFECTS, show=True)
     if text_tab_active or (is_audio and dpg.get_value(TABS) in (
         TAB_VIDEO, dpg.get_alias_id(TAB_VIDEO),
-        TAB_EFFECTS, dpg.get_alias_id(TAB_EFFECTS),
     )):
         dpg.set_value(TABS, TAB_AUDIO if is_audio else TAB_VIDEO)
     dpg.set_value("clip_subtitle", _subtitle(clip))
@@ -532,6 +529,7 @@ def refresh():
         dpg.set_value("clip_speed_duration", duration)
     dpg.configure_item("clip_geometry", show=not is_audio)
     _refresh_geometry(clip.transform)
+    dpg.set_value("clip_opacity", clip.opacity * 100)
     has_audio = clip.media.has_audio and not is_image
     dpg.configure_item(TAB_AUDIO, show=has_audio)
     if not has_audio and dpg.get_value(TABS) in (TAB_AUDIO, dpg.get_alias_id(TAB_AUDIO)):
@@ -568,7 +566,7 @@ def _refresh_keyframes(clip):
         dpg.configure_item(f"keyframe_row_{name}",
                            show=is_text or clip.media.kind != MediaKind.AUDIO)
     dpg.configure_item("keyframe_row_volume", show=not is_text and clip.media.has_audio)
-    dpg.configure_item("keyframe_row_opacity", show=is_text)
+    dpg.configure_item("keyframe_row_opacity", show="opacity" in clip.keyframe_properties)
     tick(_editor.playback.current_time())
     if dpg.does_alias_exist("keyframe_edit"):
         selected = next((k for k in clip.keyframes
@@ -597,7 +595,7 @@ def _refresh_animation_locks(clip):
             dpg.configure_item(tag, show=not locked)
             dpg.configure_item(display, show=locked)
     for tab, properties in (
-        ("video", _GEOMETRY_KEYS), ("audio", {"volume"}), ("text", _GEOMETRY_KEYS),
+        ("video", _GEOMETRY_KEYS | {"opacity"}), ("audio", {"volume"}), ("text", _GEOMETRY_KEYS),
     ):
         dpg.configure_item(f"inspector_animation_hint_{tab}",
                            show=bool(animated.intersection(properties)))
@@ -813,6 +811,11 @@ def _effect_row(index, spec):
 def _effect_changed(sender, value, user_data):
     index, scale = user_data
     _action("update_effect", index, value / scale)
+
+
+def _set_opacity(percent):
+    if _selected() is not None and not _is_locked("clip_opacity"):
+        _action("set_animated_value", "opacity", percent / 100)
 
 
 def _set_zoom(percent):

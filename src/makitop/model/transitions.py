@@ -46,7 +46,7 @@ GROUPS = {
     },
 }
 CATALOG = {kind: label for group in GROUPS.values() for kind, label in group.items()}
-MIN_DURATION, MAX_DURATION = 0.05, 5.0
+MIN_DURATION, MAX_DURATION = 0.05, 3600.0
 
 
 @dataclass(frozen=True)

@@ -20,7 +20,9 @@ class EffectSpec:
 
 
 FILTERS, ADJUSTMENTS, VISUALS, ANIMATED = "Filtres", "Réglages", "Effets visuels", "Animés"
+AUDIO = "Audio"
 CATEGORIES = (FILTERS, ADJUSTMENTS, VISUALS, ANIMATED)
+AUDIO_CATEGORIES = (AUDIO,)
 
 CATALOG: dict[str, EffectSpec] = {
     "bw": EffectSpec("Noir & blanc", FILTERS, 0, 1, 1, "%", "Retire les couleurs."),
@@ -43,6 +45,18 @@ CATALOG: dict[str, EffectSpec] = {
     "zoom": EffectSpec("Zoom progressif", ANIMATED, 0, 1, 0.3, "%", "Zoom lent pendant le clip."),
     "shake": EffectSpec("Tremblement", ANIMATED, 0, 1, 0.5, "%", "Secousses de caméra."),
 }
+
+AUDIO_CATALOG: dict[str, EffectSpec] = {
+    "audio_highpass": EffectSpec("Passe-haut", AUDIO, 20, 4000, 200, "Hz",
+                                 "Coupe les basses fréquences."),
+    "audio_lowpass": EffectSpec("Passe-bas", AUDIO, 500, 20000, 8000, "Hz",
+                                "Coupe les hautes fréquences."),
+    "audio_reverb": EffectSpec("Réverbération", AUDIO, 0, 1, 0.3, "",
+                               "Ajoute de l'espace acoustique."),
+    "audio_noise": EffectSpec("Bruit", AUDIO, 0, 1, 0.3, "",
+                              "Ajoute un bruit de fond."),
+}
+CATALOG.update(AUDIO_CATALOG)
 
 # Effets dont le rendu change d'une image à l'autre, même sur une image fixe.
 TIME_DEPENDENT = frozenset({"fade_in", "fade_out", "zoom", "shake", "grain"})

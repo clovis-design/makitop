@@ -11,7 +11,8 @@ from makitop.application.composition import CompositionEditor
 from makitop.application.media import MediaImporter
 from makitop.application.projects import ProjectSession
 from makitop.application.timeline_playback import TimelinePlaybackController
-from makitop.model.media import Media
+from makitop.model.media import Media, MediaKind
+from makitop.model.timeline import MediaClip
 from makitop.storage.recent import RecentProjects, config_dir
 from makitop.ui import (
     home,
@@ -54,6 +55,16 @@ def main() -> None:
         preview.refresh()
         properties.refresh()
         timeline_panel.refresh()
+        sel = editor.selected
+        if isinstance(sel, MediaClip):
+            if sel.media.kind == MediaKind.AUDIO:
+                effects_panel.set_clip_mode(video=False, audio=True)
+            elif sel.media.kind == MediaKind.VIDEO:
+                effects_panel.set_clip_mode(video=True, audio=True)
+            else:
+                effects_panel.set_clip_mode(video=True, audio=False)
+        else:
+            effects_panel.set_clip_mode(video=True, audio=False)
 
     def composition_error(text):
         message.show("Composition", text)

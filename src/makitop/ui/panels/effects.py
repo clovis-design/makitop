@@ -7,7 +7,7 @@ import dearpygui.dearpygui as dpg
 import numpy as np
 
 from makitop.engine.effects import video
-from makitop.model.effects import CATALOG, CATEGORIES, Effect
+from makitop.model.effects import AUDIO_CATALOG, AUDIO_CATEGORIES, CATALOG, CATEGORIES, Effect
 from makitop.ui.panels import catalog_grid
 from makitop.ui.panels.catalog_grid import THUMB_H, THUMB_W
 
@@ -20,6 +20,8 @@ _PREVIEW_TIMES = {"fade_in": 0.4, "fade_out": 1.6, "zoom": 2.0}
 _PREVIEW_SCALE = 4
 
 _on_apply: Callable[[str], None] | None = None
+_VIDEO_GROUP = "effects_video_group"
+_AUDIO_GROUP = "effects_audio_group"
 
 
 def button_tag(kind: str) -> str:
@@ -65,22 +67,70 @@ def thumbnail(kind: str) -> np.ndarray:
     return rgba.astype(np.float32).ravel()
 
 
+def _audio_thumbnail(kind: str) -> np.ndarray:
+    """Vignette waveform pour un effet audio."""
+    img = np.full((THUMB_H, THUMB_W, 3), [24, 28, 58], dtype=np.float32)
+    x = np.linspace(0, 2 * np.pi, THUMB_W)
+    spec = AUDIO_CATALOG[kind]
+    # Visualisation spécifique par effet
+    if kind == "audio_highpass":
+        wave = np.sin(x * 6) * 0.5
+        fade = np.linspace(0, 1, THUMB_W)
+        wave = wave * fade
+    elif kind == "audio_lowpass":
+        wave = np.sin(x) * 0.7
+        fade = np.linspace(1, 0, THUMB_W) ** 2
+        wave = wave * fade + np.sin(x * 6) * (1 - fade) * 0.1
+    elif kind == "audio_reverb":
+        wave = np.sin(x) * np.exp(-x * 0.4)
+        wave = wave + np.roll(wave, THUMB_W // 4) * 0.4
+    else:  # audio_noise
+        rng = np.random.default_rng(42)
+        wave = rng.uniform(-0.7, 0.7, THUMB_W)
+    cy = THUMB_H // 2
+    amp = int(THUMB_H * 0.38)
+    color = np.array([140, 200, 255], dtype=np.float32)
+    for px in range(THUMB_W):
+        y = int(cy - wave[px] * amp)
+        y = max(1, min(THUMB_H - 2, y))
+        img[y - 1:y + 2, px] = color
+    rgba = np.dstack((img / 255, np.ones((THUMB_H, THUMB_W), dtype=np.float32)))
+    return rgba.astype(np.float32).ravel()
+
+
 def _load_textures() -> None:
     if dpg.does_alias_exist(REGISTRY):
         return
     with dpg.texture_registry(tag=REGISTRY):
         for kind in CATALOG:
-            dpg.add_static_texture(width=THUMB_W, height=THUMB_H,
-                                   default_value=thumbnail(kind), tag=texture_tag(kind))
+            if kind in AUDIO_CATALOG:
+                dpg.add_static_texture(width=THUMB_W, height=THUMB_H,
+                                       default_value=_audio_thumbnail(kind),
+                                       tag=texture_tag(kind))
+            else:
+                dpg.add_static_texture(width=THUMB_W, height=THUMB_H,
+                                       default_value=thumbnail(kind), tag=texture_tag(kind))
 
 
 def build() -> None:
     """Construit le contenu de la section, dans le conteneur courant."""
     _load_textures()
     dpg.add_text(HINT, wrap=0, color=_HINT_COLOR)
-    for category in CATEGORIES:
-        kinds = [kind for kind, spec in CATALOG.items() if spec.category == category]
-        catalog_grid.section(category, kinds, _tile)
+    with dpg.group(tag=_VIDEO_GROUP):
+        for category in CATEGORIES:
+            kinds = [kind for kind, spec in CATALOG.items() if spec.category == category]
+            catalog_grid.section(category, kinds, _tile)
+    with dpg.group(tag=_AUDIO_GROUP, show=False):
+        for category in AUDIO_CATEGORIES:
+            kinds = [kind for kind, spec in AUDIO_CATALOG.items() if spec.category == category]
+            catalog_grid.section(category, kinds, _tile)
+
+
+def set_clip_mode(video: bool = True, audio: bool = False) -> None:
+    if dpg.does_item_exist(_VIDEO_GROUP):
+        dpg.configure_item(_VIDEO_GROUP, show=video)
+    if dpg.does_item_exist(_AUDIO_GROUP):
+        dpg.configure_item(_AUDIO_GROUP, show=audio)
 
 
 def _tile(kind: str) -> None:
