@@ -157,6 +157,10 @@ class ImageClip(BaseClip):
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     @property
+    def keyframe_properties(self):
+        return (*GEOMETRY_PROPERTIES, "opacity")
+
+    @property
     def timeline_end(self) -> float:
         return self.timeline_start + self.display_duration
 
