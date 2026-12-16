@@ -23,6 +23,7 @@ class CompositionEditor:
         self.selected_id = None
         self.selected_keyframe = None
         self.transition_index = 0
+        self.transition_inspect_mode = False
         self._clipboard = None
         self._undo_stack: list = []
         self._redo_stack: list = []
@@ -166,6 +167,7 @@ class CompositionEditor:
         if clip_id != self.selected_id:
             self.selected_keyframe = None
             self.transition_index = 0
+        self.transition_inspect_mode = False
         self.selected_id = clip_id
         self.on_refresh()
 
@@ -186,6 +188,7 @@ class CompositionEditor:
 
     def inspect_transition(self, incoming_id):
         """Afficher la jonction dans le lecteur sans modifier le montage ni l'historique."""
+        self.transition_inspect_mode = True
         if self.selected_id != incoming_id:
             self.selected_id, self.selected_keyframe, self.transition_index = incoming_id, None, 0
         span = self.selected_transition_span()
@@ -216,17 +219,22 @@ class CompositionEditor:
         self._set_transition_stack(stack)
         self._preview_transition(stack[j])
 
+    def _clip_allows_transition(self, clip):
+        return isinstance(clip, TextClip) or (
+            isinstance(clip, (ImageClip, MediaClip))
+            and clip.media.kind != MediaKind.AUDIO
+        )
+
     def apply_transition(self, kind):
         incoming = self.selected
-        if (not isinstance(incoming, (ImageClip, MediaClip))
-                or incoming.media.kind == MediaKind.AUDIO):
+        if not self._clip_allows_transition(incoming):
             raise ValueError("Sélectionnez le clip d’arrivée dans la timeline.")
         timeline = self.project.timeline
         previous = self.selected_transition
         cut = incoming.timeline_start
         candidates = [
-            clip for clip in timeline.clips if isinstance(clip, (ImageClip, MediaClip))
-            and clip.media.kind != MediaKind.AUDIO
+            clip for clip in timeline.clips
+            if self._clip_allows_transition(clip)
             and clip.track == incoming.track
             and clip.timeline_start < cut - 1e-8
             and clip.timeline_end >= cut - 1 / timeline.fps - 1e-8
@@ -258,7 +266,11 @@ class CompositionEditor:
         current = self.selected_transition
         if current is None:
             return
-        updated = replace(current, duration=round(seconds, 3), before=None)
+        span = self.selected_transition_span()
+        if span is not None:
+            max_dur = min(span.outgoing.duration, span.incoming.duration) / 2
+            seconds = min(seconds, max_dur)
+        updated = replace(current, duration=round(max(seconds, 0.05), 3), before=None)
         self._update_transition(current, updated)
 
     def set_transition_sides(self, before, after):

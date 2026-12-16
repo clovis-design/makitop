@@ -103,15 +103,6 @@ def create() -> None:
             dpg.bind_item_font("clip_subtitle", "small_text_font")
         with dpg.group(tag="clip_properties", show=False):
             dpg.add_spacer(height=px(2))
-            with dpg.group(tag="junction_properties", show=False):
-                dpg.add_text("", tag="junction_title", wrap=0)
-                with _rows():
-                    for label, tag in (("Sortant (s)", "junction_before"),
-                                       ("Entrant (s)", "junction_after")):
-                        with _row(label):
-                            dpg.add_input_float(tag=tag, width=-1, step=0, format="%.3f",
-                                                on_enter=True, callback=_edit_junction)
-                dpg.add_separator()
             with dpg.tab_bar(tag=TABS):
                 with dpg.tab(label="Vidéo", tag=TAB_VIDEO):
                     _video_tab()
@@ -230,13 +221,14 @@ def _effects_tab() -> None:
 
 
 def _transition_tab() -> None:
+    dpg.add_text("", tag="junction_title", wrap=0)
     dpg.add_text("", tag="prop_transition_name", wrap=0)
     dpg.add_text("", tag="prop_transition_info", wrap=0, color=COLORS["label_muted"])
     with _rows(), _row("Durée (s)"):
         dpg.add_input_float(tag="prop_transition_duration", width=-1, step=0, on_enter=True,
                             format="%.2f", min_value=MIN_DURATION, max_value=MAX_DURATION,
                             callback=lambda s, v: _action("set_transition_duration", v))
-    dpg.add_button(label="Retirer la transition", width=-1, tag="prop_transition_remove",
+    dpg.add_button(label="Supprimer la transition", width=-1, tag="prop_transition_remove",
                    callback=lambda: _action("remove_transition"))
 
 
@@ -453,14 +445,9 @@ def bind(editor, on_error):
     refresh()
 
 
-def _edit_junction():
-    _action("set_transition_sides", dpg.get_value("junction_before"),
-            dpg.get_value("junction_after"))
-
-
 def focus_junction():
-    dpg.set_y_scroll(TAG, 0)
-    dpg.focus_item("junction_before")
+    dpg.set_value(TABS, TAB_TRANSITION)
+    dpg.focus_item("prop_transition_duration")
 
 
 def apply_transition(kind):
@@ -480,17 +467,22 @@ def refresh():
         return
     transition = _editor.selected_transition
     span = _editor.selected_transition_span() if transition else None
-    dpg.configure_item("junction_properties", show=span is not None)
     has_transition = transition is not None
     dpg.configure_item(TAB_TRANSITION, show=has_transition)
     if span is not None:
         start, end = span.bounds_for(transition)
-        cut = clip.timeline_start
+        max_dur = min(span.outgoing.duration, span.incoming.duration) / 2
         dpg.set_value("junction_title", f"Transition : {TRANSITION_NAMES[transition.kind]}")
-        dpg.set_value("junction_before", max(0, cut - start))
-        dpg.set_value("junction_after", max(0, end - cut))
         dpg.set_value("prop_transition_name", TRANSITION_NAMES.get(transition.kind, str(transition.kind)))
+        dpg.configure_item("prop_transition_duration", max_value=max_dur)
         dpg.set_value("prop_transition_duration", end - start)
+    if _editor.transition_inspect_mode and span is not None:
+        for tab in (TAB_VIDEO, TAB_AUDIO, TAB_EFFECTS, TAB_TEXT, TAB_KEYFRAMES):
+            dpg.configure_item(tab, show=False)
+        dpg.set_value(TABS, TAB_TRANSITION)
+        dpg.configure_item("clip_remove", show=False)
+        return
+    dpg.configure_item("clip_remove", show=True)
     _refresh_animation_locks(clip)
     is_text = isinstance(clip, TextClip)
     for tab in (TAB_VIDEO, TAB_EFFECTS):

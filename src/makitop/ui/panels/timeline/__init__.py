@@ -127,7 +127,8 @@ def refresh() -> None:
     model = _editor.project.timeline
     set_transition_controls(_editor.clip_transitions, _editor.transition_index)
     set_clips(model.clips, _editor.selected_id, _editor.selected_keyframe,
-              model.transition_spans())
+              model.transition_spans(),
+              transition_inspect_mode=_editor.transition_inspect_mode)
     update_undo_redo_buttons(_editor.can_undo, _editor.can_redo)
     if is_new_project:
         _last_project_id = project_id

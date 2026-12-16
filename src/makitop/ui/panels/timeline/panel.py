@@ -63,8 +63,8 @@ _COLOR_TICK = (120, 120, 130, 255)
 _COLOR_TICK_LABEL = (170, 170, 180, 255)
 _COLOR_CLIP_FILL = (50, 110, 170, 210)
 _COLOR_CLIP_BORDER = (90, 150, 210, 255)
-_COLOR_TEXT_FILL = (105, 64, 158, 235)
-_COLOR_TEXT_BORDER = (175, 126, 221, 255)
+_COLOR_TEXT_FILL = (170, 90, 20, 235)
+_COLOR_TEXT_BORDER = (225, 145, 55, 255)
 _COLOR_CLIP_SELECTED = (255, 200, 60, 255)
 _COLOR_CLIP_TEXT = (220, 225, 235, 255)
 _COLOR_FX_BADGE = (140, 90, 220, 230)
@@ -73,9 +73,9 @@ _COLOR_PLAYHEAD = (210, 60, 60, 255)
 _COLOR_CURSOR = (255, 255, 255, 55)
 _COLOR_AUDIO_FILL = (35, 140, 100, 210)
 _COLOR_AUDIO_BORDER = (65, 185, 140, 255)
-_COLOR_TRANSITION = (255, 210, 150)
-_COLOR_TRANSITION_HOVER = (255, 245, 205)
-_COLOR_TRANSITION_DRAG = (255, 225, 130)
+_COLOR_TRANSITION = (160, 100, 220)
+_COLOR_TRANSITION_HOVER = (195, 150, 250)
+_COLOR_TRANSITION_DRAG = (135, 75, 195)
 _COLOR_GAP_HOVER = (255, 100, 80, 55)
 
 # ── État ──────────────────────────────────────────────────────────────────────
@@ -112,6 +112,7 @@ _on_close_gap = None
 _gap_icon_bbox: tuple | None = None   # (x1, y1, x2, y2) coords contenu
 _gap_pending: tuple | None = None     # (gap_start, gap_end, clips_after) du gap survolé
 _ruler_dragging: bool = False
+_transition_inspect_mode: bool = False
 _transition_drag = None
 _transition_pointer = None
 _focus_junction = None
@@ -331,7 +332,10 @@ def _insert_clip(clip: BaseClip) -> None:
     _tracks.append([clip])
 
 
-def set_clips(clips, selected_id, selected_keyframe, spans=()) -> None:
+def set_clips(clips, selected_id, selected_keyframe, spans=(),
+              transition_inspect_mode=False) -> None:
+    global _transition_inspect_mode
+    _transition_inspect_mode = transition_inspect_mode
     _tracks.clear()
     for clip in clips:
         _insert_clip(clip)
@@ -350,7 +354,6 @@ def transition_pointer():
 def set_transition_controls(stack, index):
     global _transition_index
     _transition_index = min(index, len(stack) - 1) if stack else 0
-    dpg.configure_item("timeline_transition_controls", show=bool(stack))
     if not stack:
         return
     labels = [f"{i}. {CATALOG[t.kind]}" for i, t in enumerate(stack, 1)]
@@ -653,7 +656,7 @@ def tick() -> None:
             range_tag = f"timeline_transition_{span.incoming.id}_range_{side}"
             if dpg.does_item_exist(range_tag):
                 dpg.hide_item(range_tag)
-            for piece_side, x, y, (_, inside) in _transition_pieces(span, before, after):
+            for piece_side, x, _vh, y, (_, inside) in _transition_pieces(span, before, after):
                 if piece_side == side:
                     _draw_transition_range(x, y, inside, _COLOR_TRANSITION_DRAG,
                                            _GHOST_LAYER, tag="timeline_transition_drag")
@@ -741,11 +744,38 @@ def tick() -> None:
                if hovered and not active and not _external_drag else None)
         if hit:
             span, side, before, after = hit
-            _transition_pointer = ("resize", 0) if side else ("pointer", 0)
-            if side:
-                for name, x, y, _ in _transition_pieces(span, before, after):
-                    if name == side:
-                        _draw_transition_bar(x, y, _COLOR_TRANSITION_HOVER, _GHOST_LAYER)
+            _transition_pointer = ("pointer", 0)
+            row_bounds: dict[float, list] = {}
+            for _, _h, visual_handle, top, (join, _ins) in _transition_pieces(span, before, after):
+                if top not in row_bounds:
+                    row_bounds[top] = [min(join, visual_handle), max(join, visual_handle)]
+                else:
+                    row_bounds[top][0] = min(row_bounds[top][0], join, visual_handle)
+                    row_bounds[top][1] = max(row_bounds[top][1], join, visual_handle)
+            for top, (x1, x2) in row_bounds.items():
+                bottom = top + _TRACK_H - px(8)
+                dpg.draw_rectangle(
+                    (x1, top), (x2, bottom),
+                    fill=(180, 130, 240, 55),
+                    color=(0, 0, 0, 0),
+                    parent=_GHOST_LAYER,
+                )
+        elif hovered and not active and not _external_drag:
+            hov_clip = _clip_at(local_x, local_y)
+            if hov_clip is not None and hov_clip is not _selected_clip:
+                for row_idx, row in enumerate(_tracks):
+                    if hov_clip in row:
+                        hx = int(hov_clip.timeline_start * _px_per_sec)
+                        hw = max(pxf(2), hov_clip.duration * _px_per_sec)
+                        hy = _row_top(row_idx) + px(4)
+                        hh = _TRACK_H - px(8)
+                        dpg.draw_rectangle(
+                            (hx, hy), (hx + hw, hy + hh),
+                            fill=(255, 255, 255, 30),
+                            color=(0, 0, 0, 0),
+                            parent=_GHOST_LAYER,
+                        )
+                        break
         if hovered and btn_down and not active and not _external_drag:
             if hit:
                 _transition_action("inspect_transition", span.incoming.id)
@@ -1272,7 +1302,7 @@ def pointer_cue():
     dl_min = dl_state["rect_min"]
     local_x = mx - dl_min[0]
     local_y = my - dl_min[1]
-    if _resize_edge_at(local_x, local_y):
+    if not _transition_hit(local_x, local_y) and _resize_edge_at(local_x, local_y):
         return "resize", 0
     if (_gap_icon_bbox is not None
             and _gap_icon_bbox[0] <= local_x <= _gap_icon_bbox[2]
@@ -1673,7 +1703,7 @@ def _draw_clips() -> None:
                 fill, border = _COLOR_AUDIO_FILL, _COLOR_AUDIO_BORDER
             else:
                 fill, border = _COLOR_CLIP_FILL, _COLOR_CLIP_BORDER
-            if clip is _selected_clip:
+            if clip is _selected_clip and not _transition_inspect_mode:
                 border = _COLOR_CLIP_SELECTED
             dpg.draw_rectangle(
                 (x, clip_y), (x + w, clip_y + clip_h),
@@ -1732,21 +1762,21 @@ def _transition_pieces(span, before, after):
         join = edge * _px_per_sec
         half = min(6, clip.duration * _px_per_sec / 4)
         inside = join + direction * half
+        visual_reach = min(clip.duration * _px_per_sec, seconds * _px_per_sec)
         # Laisser la barre saisissable même si sa durée est nulle.
         reach = min(clip.duration * _px_per_sec, max(half + 10, seconds * _px_per_sec))
-        yield side, join + direction * reach, _row_top(row) + 4, (join, inside)
+        yield (side, join + direction * reach, join + direction * visual_reach,
+               _row_top(row) + 4, (join, inside))
 
 
 def _transition_hit(x, y):
     for span in reversed(_transition_spans):
         before, after = _transition_lengths(span)
-        for side, handle, top, (join, inside) in _transition_pieces(span, before, after):
+        for side, handle, visual_handle, top, (join, inside) in _transition_pieces(span, before, after):
             if top <= y <= top + _TRACK_H - 8:
-                if min(join, inside) <= x <= max(join, inside):
-                    return span, None, before, after
-                if abs(x - handle) <= 8:
-                    return span, side, before, after
-                if top + _TRACK_H - 20 <= y and min(handle, join) <= x <= max(handle, join):
+                direction = -1 if side == "left" else 1
+                click_handle = join + direction * max(abs(visual_handle - join), 6)
+                if min(click_handle, join) <= x <= max(click_handle, join):
                     return span, None, before, after
     return None
 
@@ -1759,15 +1789,18 @@ def _draw_transition_bar(x, y, color, parent, *, tag=0):
                        fill=color, color=(87, 64, 40), rounding=2, parent=parent)
 
 
-def _draw_transition_range(handle, top, inside, color, parent, *, tag, bar_tag=0):
+def _draw_transition_range(handle, top, inside, color, parent, *, tag, bar_tag=0,
+                           visual_handle=None):
+    if visual_handle is None:
+        visual_handle = handle
     bottom = top + _TRACK_H - 8
-    left, right = sorted((handle, inside))
+    left, right = sorted((visual_handle, inside))
     # La même texture est retournée pour la moitié entrante.
-    u0, u1 = (0, 1) if handle < inside else (1, 0)
+    u0, u1 = (0, 1) if visual_handle < inside else (1, 0)
     dpg.draw_image(icons.TRANSITION_FOG, (left, top), (right, bottom),
                    uv_min=(u0, 0), uv_max=(u1, 1), color=(*color, 255),
                    parent=parent, tag=f"{tag}_fog")
-    dpg.draw_line((inside, bottom - 2), (handle, bottom - 2),
+    dpg.draw_line((inside, bottom - 2), (visual_handle, bottom - 2),
                   color=(*color, 150), parent=parent)
     _draw_transition_bar(handle, top, color, parent, tag=bar_tag)
 
@@ -1777,17 +1810,20 @@ def _draw_transition_spans():
         before, after = _transition_lengths(span)
         if _selected_clip is span.incoming:
             dpg.set_value("clip_transition_info", _duration_label(before, after))
-        for side, handle, top, (join, inside) in _transition_pieces(span, before, after):
+        is_selected = _selected_clip is span.incoming
+        t_color = _COLOR_CLIP_SELECTED if is_selected else _COLOR_TRANSITION
+        t_fill = (200, 150, 30, 240) if is_selected else (120, 70, 185, 240)
+        for side, _handle, visual_handle, top, (join, inside) in _transition_pieces(span, before, after):
             bottom = top + _TRACK_H - 8
             name = f"timeline_transition_{span.incoming.id}"
-            range_tag = f"{name}_range_{side}"
-            with dpg.draw_node(tag=range_tag, parent=_STATIC_LAYER):
-                _draw_transition_range(handle, top, inside, _COLOR_TRANSITION, range_tag,
-                                       tag=range_tag, bar_tag=f"{name}_bar_{side}")
-            dpg.draw_rectangle((min(join, inside), top), (max(join, inside), bottom),
-                               fill=(222, 152, 88, 240), color=_COLOR_TRANSITION,
+            x1, x2 = sorted((visual_handle, join))
+            dpg.draw_rectangle((x1, top), (x2, bottom),
+                               fill=t_fill, color=t_color,
                                parent=_STATIC_LAYER,
                                tag=name if side == "right" else name + "_left")
+            dpg.draw_rectangle((min(join, inside), top), (max(join, inside), bottom),
+                               fill=(*t_color, 255), color=(0, 0, 0, 0),
+                               parent=_STATIC_LAYER)
 
 
 def _draw_clip_badges(clip: BaseClip, x: int, y: int, width: int) -> None:
