@@ -9,4 +9,7 @@ def center_window(tag, width: int, height: int) -> None:
         return
     vw = dpg.get_viewport_client_width()
     vh = dpg.get_viewport_client_height()
-    dpg.set_item_pos(tag, [max((vw - width) // 2, 0), max((vh - height) // 2, 0)])
+    try:
+        dpg.set_item_pos(tag, [max((vw - width) // 2, 0), max((vh - height) // 2, 0)])
+    except Exception:
+        pass

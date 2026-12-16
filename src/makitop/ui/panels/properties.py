@@ -473,7 +473,7 @@ def refresh():
         return
     transition = _editor.selected_transition
     span = _editor.selected_transition_span() if transition else None
-    has_transition = transition is not None
+    has_transition = _editor.transition_inspect_mode and transition is not None
     dpg.configure_item(TAB_TRANSITION, show=has_transition)
     if span is not None:
         start, end = span.bounds_for(transition)
