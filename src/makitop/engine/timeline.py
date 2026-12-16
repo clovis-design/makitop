@@ -71,6 +71,7 @@ class TimelineRenderer:
         # du clip fait alors partie de la clé.
         key = ("composition", width, height, tuple(
             (s, transform, c.track, c.effects,
+             round(c.opacity_at(t), 4) if not isinstance(c, TextClip) else None,
              (round(t, 6), c.duration)
              if any(e.kind in TIME_DEPENDENT for e in c.effects) else None)
             for s, c, t, transform in zip(sources, clips, local_times, transforms, strict=True)))
@@ -88,7 +89,8 @@ class TimelineRenderer:
                 continue
             image = self._source(clip, identity, source_time)
             self._composite(result, image, transform, clip.effects,
-                            local_t, clip.duration, frame_index)
+                            local_t, clip.duration, frame_index,
+                            clip.opacity_at(local_t))
         self.cache.put(key, result)
         return result
 
@@ -112,7 +114,8 @@ class TimelineRenderer:
             if clip.media.duration is not None:
                 source = min(source, max(0, clip.media.duration - 1e-6))
         image = self._source(clip, identity or self._identity(clip), source)
-        self._composite(canvas, image, transform, clip.effects, local, clip.duration, frame_index)
+        self._composite(canvas, image, transform, clip.effects, local, clip.duration, frame_index,
+                        clip.opacity_at(local))
 
     def _transition_layer(self, clip, time, frame_index, width, height):
         key = identity = None
@@ -195,7 +198,8 @@ class TimelineRenderer:
         return image
 
     @staticmethod
-    def _composite(canvas, image, transform, effects=(), local_t=0.0, duration=1.0, frame_index=0):
+    def _composite(canvas, image, transform, effects=(), local_t=0.0, duration=1.0, frame_index=0,
+                   opacity=1.0):
         height, width = canvas.shape[:2]
         h, w = image.shape[:2]
         x, y, box_w, box_h = fitted_bounds(transform, w, h, width / height)
@@ -236,6 +240,13 @@ class TimelineRenderer:
             TimelineRenderer._composite_rotated(target, scaled, matrix)
             return
         scaled = scaled[y0 - y:y1 - y, x0 - x:x1 - x]
+        if opacity < 1.0:
+            if scaled.shape[2] == 4:
+                scaled = scaled.copy()
+                scaled[:, :, 3] = np.rint(scaled[:, :, 3] * opacity).astype(np.uint8)
+            else:
+                alpha_ch = np.full((*scaled.shape[:2], 1), round(opacity * 255), dtype=np.uint8)
+                scaled = np.concatenate([scaled, alpha_ch], axis=2)
         if target.shape[2] == 4:
             conversion = cv2.COLOR_RGBA2mRGBA if scaled.shape[2] == 4 else cv2.COLOR_RGB2RGBA
             cv2.cvtColor(scaled, conversion, dst=target)

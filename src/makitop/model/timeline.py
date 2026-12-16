@@ -24,6 +24,7 @@ class BaseClip(ABC):
     track: int = 0
     transform: Transform = field(default_factory=Transform)
     volume: float = 1.0
+    opacity: float = 1.0
     muted: bool = False
     effects: tuple[Effect, ...] = ()
     keyframes: tuple[Keyframe, ...] = ()
@@ -43,6 +44,8 @@ class BaseClip(ABC):
             raise ValueError("La piste doit être comprise entre 0 et 99.")
         if not math.isfinite(self.volume) or not 0 <= self.volume <= 2:
             raise ValueError("Le volume doit être compris entre 0 et 200 %.")
+        if not math.isfinite(self.opacity) or not 0 <= self.opacity <= 1:
+            raise ValueError("L'opacité doit être comprise entre 0 et 100 %.")
         if not math.isfinite(self.timeline_start) or self.timeline_start < 0:
             raise ValueError("Position de clip invalide.")
         if not math.isfinite(self.duration) or self.duration <= 0:
@@ -67,7 +70,7 @@ class BaseClip(ABC):
 
     @property
     def keyframe_properties(self):
-        return (*GEOMETRY_PROPERTIES, "volume")
+        return (*GEOMETRY_PROPERTIES, "opacity", "volume")
 
     def unzoomed_transform_at(self, local_time):
         if not self.keyframes:
@@ -88,6 +91,9 @@ class BaseClip(ABC):
 
     def volume_at(self, local_time):
         return value_at(self.keyframes, "volume", local_time, self.volume)
+
+    def opacity_at(self, local_time):
+        return value_at(self.keyframes, "opacity", local_time, self.opacity)
 
     @property
     def source_handles(self):
@@ -187,9 +193,6 @@ class TextClip(BaseClip):
     @property
     def keyframe_properties(self):
         return (*GEOMETRY_PROPERTIES, "opacity")
-
-    def opacity_at(self, local_time):
-        return value_at(self.keyframes, "opacity", local_time, 1.0)
 
     def font_scale_at(self, local_time, transform):
         if not any(key.property == "zoom" for key in self.keyframes):

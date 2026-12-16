@@ -369,6 +369,14 @@ class CompositionEditor:
                                  push_undo=push_undo)
         elif property == "volume":
             self.update_clip(clip.id, volume=value, push_undo=push_undo)
+        elif property == "opacity":
+            if curve(clip.keyframes, "opacity"):
+                time = self.keyframe_time()
+                keys = upsert(clip.keyframes, Keyframe("opacity", time, value))
+                self.selected_keyframe = ("opacity", time)
+                self.update_clip(clip.id, keyframes=keys, push_undo=push_undo)
+            else:
+                self.update_clip(clip.id, opacity=value, push_undo=push_undo)
         else:
             time = self.keyframe_time()
             transform = (clip.unzoomed_transform_at(time) if isinstance(clip, TextClip)
@@ -582,6 +590,8 @@ class CompositionEditor:
     def _kf_default(clip, prop):
         if prop == "volume":
             return clip.volume
+        if prop == "opacity":
+            return clip.opacity
         if prop == "zoom":
             return clip.transform.width
         return getattr(clip.transform, prop, 1.0)

@@ -53,6 +53,7 @@ _ANIMATED_CONTROLS = {
     **{f"clip_crop_{side}": _GEOMETRY_KEYS for side, _ in _CROP_SIDES},
     "inspector_reset_transform": _GEOMETRY_KEYS,
     "inspector_reset_crop": _GEOMETRY_KEYS,
+    "clip_opacity": {"opacity"},
     "clip_volume": {"volume"},
     "inspector_reset_volume": {"volume"},
     "clip_text_x": {"x"},
@@ -62,6 +63,7 @@ _ANIMATED_CONTROLS = {
 }
 _PRIMARY_KEYS = {
     "clip_zoom": "zoom", "clip_pos_x": "x", "clip_pos_y": "y", "clip_volume": "volume",
+    "clip_opacity": "opacity",
     **{f"clip_text_{field}": field for field, _ in _TEXT_BOX_FIELDS},
 }
 _LABEL_W = px(92)
@@ -152,6 +154,10 @@ def _video_tab() -> None:
                                          "set_clip_orientation", flip_vertical=v))
                     with dpg.tooltip("clip_flip_vertical"):
                         dpg.add_text("Échange le haut et le bas de l’image.")
+                with _animated_row("Opacité", "clip_opacity"):
+                    dpg.add_slider_float(tag="clip_opacity", width=-1, min_value=0,
+                                         max_value=100, format="%.0f%%", clamped=True,
+                                         callback=lambda s, v: _set_opacity(v))
         with _section("crop", "Recadrage", on_reset=_reset_crop):
             with _rows():
                 for side, label in _CROP_SIDES:
@@ -500,7 +506,7 @@ def refresh():
         return
     is_image = isinstance(clip, ImageClip)
     is_audio = clip.media.kind == MediaKind.AUDIO
-    dpg.configure_item(TAB_VIDEO, show=not is_audio)
+    dpg.configure_item(TAB_VIDEO, show=not is_audio, label="Image" if is_image else "Vidéo")
     dpg.configure_item(TAB_EFFECTS, show=True)
     if text_tab_active or (is_audio and dpg.get_value(TABS) in (
         TAB_VIDEO, dpg.get_alias_id(TAB_VIDEO),
@@ -523,6 +529,7 @@ def refresh():
         dpg.set_value("clip_speed_duration", duration)
     dpg.configure_item("clip_geometry", show=not is_audio)
     _refresh_geometry(clip.transform)
+    dpg.set_value("clip_opacity", clip.opacity * 100)
     has_audio = clip.media.has_audio and not is_image
     dpg.configure_item(TAB_AUDIO, show=has_audio)
     if not has_audio and dpg.get_value(TABS) in (TAB_AUDIO, dpg.get_alias_id(TAB_AUDIO)):
@@ -559,7 +566,7 @@ def _refresh_keyframes(clip):
         dpg.configure_item(f"keyframe_row_{name}",
                            show=is_text or clip.media.kind != MediaKind.AUDIO)
     dpg.configure_item("keyframe_row_volume", show=not is_text and clip.media.has_audio)
-    dpg.configure_item("keyframe_row_opacity", show=is_text)
+    dpg.configure_item("keyframe_row_opacity", show="opacity" in clip.keyframe_properties)
     tick(_editor.playback.current_time())
     if dpg.does_alias_exist("keyframe_edit"):
         selected = next((k for k in clip.keyframes
@@ -588,7 +595,7 @@ def _refresh_animation_locks(clip):
             dpg.configure_item(tag, show=not locked)
             dpg.configure_item(display, show=locked)
     for tab, properties in (
-        ("video", _GEOMETRY_KEYS), ("audio", {"volume"}), ("text", _GEOMETRY_KEYS),
+        ("video", _GEOMETRY_KEYS | {"opacity"}), ("audio", {"volume"}), ("text", _GEOMETRY_KEYS),
     ):
         dpg.configure_item(f"inspector_animation_hint_{tab}",
                            show=bool(animated.intersection(properties)))
@@ -804,6 +811,11 @@ def _effect_row(index, spec):
 def _effect_changed(sender, value, user_data):
     index, scale = user_data
     _action("update_effect", index, value / scale)
+
+
+def _set_opacity(percent):
+    if _selected() is not None and not _is_locked("clip_opacity"):
+        _action("set_animated_value", "opacity", percent / 100)
 
 
 def _set_zoom(percent):
