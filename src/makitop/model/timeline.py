@@ -111,11 +111,17 @@ class MediaClip(BaseClip):
     source_end: float
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     speed: float = field(default=1.0, kw_only=True)
+    audio_fade_in: float = field(default=0.0, kw_only=True)
+    audio_fade_out: float = field(default=0.0, kw_only=True)
 
     def __post_init__(self):
         if (type(self.speed) not in (int, float)
                 or not MIN_CLIP_SPEED <= self.speed <= MAX_CLIP_SPEED):
             raise ValueError("La vitesse doit être comprise entre 0,25× et 8×.")
+        if not math.isfinite(self.audio_fade_in) or self.audio_fade_in < 0:
+            raise ValueError("Le fondu d'entrée audio doit être positif.")
+        if not math.isfinite(self.audio_fade_out) or self.audio_fade_out < 0:
+            raise ValueError("Le fondu de sortie audio doit être positif.")
         super().__post_init__()
 
     @property

@@ -63,6 +63,9 @@ _COLOR_TICK = (120, 120, 130, 255)
 _COLOR_TICK_LABEL = (170, 170, 180, 255)
 _COLOR_CLIP_FILL = (50, 110, 170, 210)
 _COLOR_CLIP_BORDER = (90, 150, 210, 255)
+_COLOR_MISSING_FILL = (120, 30, 30, 210)
+_COLOR_MISSING_BORDER = (200, 60, 60, 255)
+_COLOR_MISSING_TEXT = (255, 100, 100, 255)
 _COLOR_TEXT_FILL = (170, 90, 20, 235)
 _COLOR_TEXT_BORDER = (225, 145, 55, 255)
 _COLOR_CLIP_SELECTED = (255, 200, 60, 255)
@@ -816,7 +819,7 @@ def tick() -> None:
                 _drag_started = False
                 if _on_seek is not None:
                     _on_seek(local_x / _px_per_sec)
-                if _selected_clip is not clip:
+                if _selected_clip is not clip or _transition_inspect_mode:
                     _selected_clip = clip
                     _redraw_static_only()
                     if _on_select is not None:
@@ -1697,7 +1700,12 @@ def _draw_clips() -> None:
             is_text = isinstance(clip, TextClip)
             is_audio = (not is_text and isinstance(clip, MediaClip)
                         and clip.media.kind == MediaKind.AUDIO)
-            if is_text:
+            is_missing = (not is_text
+                          and hasattr(clip, "media")
+                          and not clip.media.path.is_file())
+            if is_missing:
+                fill, border = _COLOR_MISSING_FILL, _COLOR_MISSING_BORDER
+            elif is_text:
                 fill, border = _COLOR_TEXT_FILL, _COLOR_TEXT_BORDER
             elif is_audio:
                 fill, border = _COLOR_AUDIO_FILL, _COLOR_AUDIO_BORDER
@@ -1713,7 +1721,7 @@ def _draw_clips() -> None:
                 parent=_STATIC_LAYER,
             )
 
-            texture_tag = None if (is_text or is_audio) else f"texture_{clip.media.id}"
+            texture_tag = None if (is_text or is_audio or is_missing) else f"texture_{clip.media.id}"
             if texture_tag and w >= px(8) and dpg.does_item_exist(texture_tag):
                 img_w = min(th_w, w)
                 dpg.draw_image(
@@ -1724,10 +1732,11 @@ def _draw_clips() -> None:
                 )
 
             if w >= px(40):
+                label = "INTROUVABLE" if is_missing else _truncate(clip.label, w - px(10))
                 dpg.draw_text(
                     (x + px(5), clip_y + clip_h // 2 - px(6)),
-                    _truncate(clip.label, w - px(10)),
-                    color=_COLOR_CLIP_TEXT,
+                    label,
+                    color=_COLOR_MISSING_TEXT if is_missing else _COLOR_CLIP_TEXT,
                     size=px(12),
                     parent=_STATIC_LAYER,
                 )
@@ -1810,7 +1819,7 @@ def _draw_transition_spans():
         before, after = _transition_lengths(span)
         if _selected_clip is span.incoming:
             dpg.set_value("clip_transition_info", _duration_label(before, after))
-        is_selected = _selected_clip is span.incoming
+        is_selected = _transition_inspect_mode and _selected_clip is span.incoming
         t_color = _COLOR_CLIP_SELECTED if is_selected else _COLOR_TRANSITION
         t_fill = (200, 150, 30, 240) if is_selected else (120, 70, 185, 240)
         for side, _handle, visual_handle, top, (join, inside) in _transition_pieces(span, before, after):
