@@ -26,6 +26,7 @@ class TimelineRenderer:
         self.cache = FrameCache(cache_bytes)
         self.xfades = {}
         self.decoders = OrderedDict()
+        self._id_cache = {}
 
     def set_preview_height(self, height):
         if height not in (360, 720, 1080):
@@ -94,10 +95,12 @@ class TimelineRenderer:
         self.cache.put(key, result)
         return result
 
-    @staticmethod
-    def _identity(clip):
-        stat = clip.media.path.stat()
-        return str(clip.media.path.resolve()), stat.st_mtime_ns, stat.st_size
+    def _identity(self, clip):
+        cid = clip.id
+        if cid not in self._id_cache:
+            stat = clip.media.path.stat()
+            self._id_cache[cid] = (str(clip.media.path.resolve()), stat.st_mtime_ns, stat.st_size)
+        return self._id_cache[cid]
 
     def _draw_at(self, canvas, clip, time, frame_index, identity=None):
         local = min(clip.duration, max(0, time - clip.timeline_start))
@@ -278,3 +281,4 @@ class TimelineRenderer:
         self.decoders.clear()
         self.cache.clear()
         self.xfades.clear()
+        self._id_cache.clear()
