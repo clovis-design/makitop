@@ -268,7 +268,7 @@ class CompositionEditor:
             return
         span = self.selected_transition_span()
         if span is not None:
-            max_dur = min(span.outgoing.duration, span.incoming.duration) / 2
+            max_dur = min(span.outgoing.duration, span.incoming.duration)
             seconds = min(seconds, max_dur)
         updated = replace(current, duration=round(max(seconds, 0.05), 3), before=None)
         self._update_transition(current, updated)

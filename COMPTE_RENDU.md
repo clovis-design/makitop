@@ -40,6 +40,11 @@ uv sync          # installe les dépendances
 uv run makitop   # lance l'application
 ```
 
+> **Dépendance système (Debian/Ubuntu)** : la sortie audio repose sur PortAudio. Installer au préalable :
+> ```bash
+> sudo apt-get install libportaudio2
+> ```
+
 ---
 
 ## 3. Architecture
@@ -129,7 +134,7 @@ Les propriétés animables par clip sont :
 | Clip | Propriétés animables |
 |---|---|
 | `MediaClip` (vidéo) | x, y, zoom, width, height, opacité, volume |
-| `ImageClip` | x, y, zoom, width, height, opacité, volume |
+| `ImageClip` | x, y, zoom, width, height, opacité |
 | `MediaClip` (audio) | volume |
 | `TextClip` | x, y, zoom, width, height, opacité |
 
@@ -156,6 +161,7 @@ Les projets sont sauvegardés en JSON via Pydantic, avec un aperçu miniature em
 - Génération automatique des miniatures en arrière-plan
 - Affichage de la durée, du format et du type de chaque média
 - Glisser-déposer vers la timeline
+- **Gestion des fichiers introuvables** : si un fichier source est déplacé ou supprimé, sa miniature affiche un bandeau « Introuvable » et le glisser-déposer est désactivé. Cliquer sur la miniature ouvre directement le sélecteur de fichier pour relier le média à son nouvel emplacement ; les autres médias manquants du même dossier sont retrouvés automatiquement. Dans la timeline, les clips concernés apparaissent en rouge avec le label **INTROUVABLE**.
 
 ### 5.2 Timeline
 
@@ -188,7 +194,9 @@ La timeline est dessinée entièrement via les primitives de dessin de Dear PyGu
 - Rendu en temps réel de la composition
 - Qualités de prévisualisation : Fluide (360p), HD (720p), Full HD (1080p)
 - FPS configurables : 24, 25, 30, 48, 50, 60, 90, 120
-- Poignées interactives dans le lecteur : déplacement, redimensionnement, rotation du clip sélectionné
+- Poignées interactives dans le lecteur : poignées gauche/droite pour la largeur, haut/bas pour la hauteur, coins pour un redimensionnement proportionnel, poignée ronde pour la rotation
+- Mode **Recadrer** : active le rognage des bords plutôt que le redimensionnement
+- Curseur natif qui change selon la zone survolée (Linux/GLFW)
 - Bouton d'export rapide
 
 ### 5.4 Propriétés d'un clip
@@ -206,10 +214,13 @@ Le panneau de propriétés adapte ses onglets selon le type du clip sélectionn�
 **Onglet Audio (uniquement si le clip possède une piste audio) :**
 - Volume (0–200 %)
 - Bouton Muet
+- **Fondu d'entrée** : durée de montée progressive du volume en début de clip (0 s à durée/2)
+- **Fondu de sortie** : durée de descente progressive du volume en fin de clip (0 s à durée/2)
 
 **Onglet Texte (TextClip uniquement) :**
 - Contenu, police, taille, couleur, alignement
-- Préréglages de style
+- Préréglages de mise en page : **Titre**, **Intertitre**, **Sous-titre**, **Paragraphe**, **Citation**, **Légende**, **Cartouche**, **Chapitre**, **Générique**
+- Styles typographiques avec polices intégrées (indépendantes de la machine) : **Éditorial**, **Élégant**, **Terminal**
 
 **Onglet Effets :**
 - Liste des effets appliqués au clip
@@ -259,11 +270,11 @@ Les effets audio sont appliqués par bloc lors du rendu (lecture et export), via
 
 Les transitions s'appliquent aux clips vidéo, image et texte (pas aux pistes audio). Elles sont visibles sur la timeline sous forme de bandes violettes à la jonction entre deux clips.
 
-**Ajout :** glisser une transition depuis la galerie vers la jonction entre deux clips sur la timeline.
+**Ajout :** sélectionner le clip d'arrivée, puis cliquer sur une vignette dans la galerie **Transitions**. Chaque clic ajoute une transition supplémentaire à la même jonction — il est ainsi possible d'**empiler plusieurs transitions** (par exemple Poussée ← + Fondu enchaîné).
 
-**Paramétrage :** sélectionner la transition sur la timeline ouvre ses propriétés dans le panneau droit :
+**Paramétrage :** cliquer sur le rectangle violet à la jonction dans la timeline ouvre ses propriétés dans le panneau droit :
 - Nom de la transition
-- Durée totale (0,05 s à min(durée sortant, durée entrant) / 2)
+- Durée totale (0,05 s à min(durée sortant, durée entrant))
 - Bouton « Supprimer la transition »
 
 **Catalogue (plus de 50 transitions) organisé en 6 groupes :**
@@ -301,7 +312,9 @@ L'opacité est disponible pour tous les clips visuels (vidéo, image, texte). El
 | Qualité maximale | 16 | slow |
 | Rapide | 20 | fast |
 
-L'export est géré par MoviePy et se déroule en arrière-plan avec une barre de progression. L'interface reste utilisable pendant l'export.
+**Audio exporté :** AAC stéréo, 48 kHz, 256 kbit/s, avec coupes, calques, recadrages et volumes du montage. Les espaces entre clips restent noirs et silencieux.
+
+L'export se déroule en arrière-plan avec une barre de progression et un bouton d'annulation. L'interface reste utilisable pendant l'export. Le fichier de destination n'est remplacé **qu'en cas de succès** : une annulation ou une erreur laisse l'éventuel fichier existant intact.
 
 ---
 
@@ -330,7 +343,22 @@ La timeline n'utilise aucun widget DPG standard : elle est entièrement dessiné
 
 ---
 
-## 8. Pistes d'amélioration
+## 8. Tests et qualité
+
+```bash
+uv run pytest          # suite de tests unitaires et d'intégration
+uv run ruff check .    # analyse statique du code
+uv run ruff format .   # formatage
+```
+
+Les tests sont organisés en trois dossiers :
+- `tests/unit/` : logique testable isolément (modèle, calculs)
+- `tests/integration/` : assemblage de l'interface et des composants
+- `tests/fixtures/` : médias et projets de test
+
+---
+
+## 9. Pistes d'amélioration
 
 - **Transitions en glisser-déposer** : actuellement ajoutées en déposant sur la galerie ; un drop direct sur la jonction serait plus intuitif
 - **Rendu GPU des effets** : les effets vidéo passent actuellement par OpenCV sur CPU
