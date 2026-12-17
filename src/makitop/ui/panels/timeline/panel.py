@@ -313,6 +313,12 @@ def _toolbar_theme() -> None:
         dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["accent_active"])
         dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(4))
         dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(4), px(3))
+    with dpg.theme(tag="timeline_header_btn_theme"), dpg.theme_component(dpg.mvButton):
+        dpg.add_theme_color(dpg.mvThemeCol_Button, (0, 0, 0, 0))
+        dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, COLORS["section_hover"])
+        dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, COLORS["accent"])
+        dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, px(4))
+        dpg.add_theme_style(dpg.mvStyleVar_FramePadding, px(2), px(2))
 
 
 def add_clip(clip: BaseClip) -> None:
@@ -1374,6 +1380,10 @@ def _update_headers() -> None:
         return
     dpg.delete_item(_HEADERS_TAG, children_only=True)
     for i, row in enumerate(_tracks):
+        if i > 0:
+            with dpg.drawlist(width=_HEADER_W, height=px(1), parent=_HEADERS_TAG):
+                dpg.draw_rectangle((0, 0), (_HEADER_W, px(1)),
+                                   fill=(255, 255, 255, 25), color=(0, 0, 0, 0))
         with dpg.child_window(
             height=_row_height(i),
             width=-1,
@@ -1386,26 +1396,25 @@ def _update_headers() -> None:
                 # Colonne gauche : ▲ / ▼ empilés
                 with dpg.group(indent=px(2)):
                     up_btn = dpg.add_button(
-                        label="▲", width=px(18), height=px(18),
+                        label="▲", width=px(20), height=px(18),
                         callback=_on_move_up_btn, user_data=i,
                     )
+                    dpg.bind_item_theme(up_btn, "timeline_header_btn_theme")
                     down_btn = dpg.add_button(
-                        label="▼", width=px(18), height=px(18),
+                        label="▼", width=px(20), height=px(18),
                         callback=_on_move_down_btn, user_data=i,
                     )
-                # Colonne droite : nom + bouton ×
+                    dpg.bind_item_theme(down_btn, "timeline_header_btn_theme")
+                # Colonne droite : nom de piste
                 with dpg.group():
+                    dpg.add_spacer(height=px(2))
                     if all(isinstance(clip, TextClip) for clip in row):
                         label = f"Texte · {row[0].track + 1}"
                     elif len(row) == 1:
-                        label = _truncate(row[0].label, _HEADER_W - px(36))
+                        label = _truncate(row[0].label, _HEADER_W - px(40))
                     else:
                         label = f"Piste {i + 1} ({len(row)} clips)"
                     dpg.add_text(label)
-                    dpg.add_button(
-                        label="×", width=px(18), height=px(18),
-                        callback=_on_delete_track_btn, user_data=i,
-                    )
             if i == 0:
                 dpg.configure_item(up_btn, show=False)
             if i == len(_tracks) - 1:
@@ -1690,8 +1699,15 @@ def _draw_ruler(total_w: int) -> None:
 def _draw_clips() -> None:
     clip_h = _TRACK_H - px(8)
     th_w = int(clip_h * THUMB_W / THUMB_H)
+    total_w = _content_width()
 
     for row_idx, row in enumerate(_tracks):
+        # Séparateur entre pistes
+        if row_idx > 0:
+            sep_y = _row_top(row_idx)
+            dpg.draw_line((0, sep_y), (total_w, sep_y),
+                          color=(255, 255, 255, 18), thickness=px(1),
+                          parent=_STATIC_LAYER)
         clip_y = _row_top(row_idx) + px(4)
         for clip in row:
             x = int(clip.timeline_start * _px_per_sec)
