@@ -20,7 +20,15 @@ _ROTATION = (
           for a in range(2, 23)),
     ((1, -3), (6, -3.5), (6, -8)),
 )
-_SEEK = (((-8, 3), (8, 3)), ((0, -6), (0, 8)), ((-3, -6), (0, -2), (3, -6), (-3, -6)))
+# Formes du thème système disponibles dès GLFW 3.3.
+_STANDARD = {("pointer", 0): 0x36004, ("resize", 0): 0x36005, ("resize", 90): 0x36006}
+_OPEN_HAND = ((-5, 1), (-7, -2), (-9, -2), (-9, 0), (-6, 5), (-3, 8),
+              (4, 8), (7, 3), (8, -4), (6, -5), (4, -1), (5, -7), (3, -8),
+              (1, -2), (1, -9), (-1, -10), (-2, -8), (-2, -2), (-4, -8),
+              (-6, -8), (-6, -5))
+_CLOSED_HAND = ((-6, 2), (-8, -1), (-8, -3), (-6, -4), (-4, -2), (-5, -5),
+                (-3, -6), (-1, -5), (1, -6), (3, -5), (5, -5), (7, -3),
+                (7, 2), (4, 7), (-3, 7))
 
 
 class _GLFWImage(ct.Structure):
@@ -30,10 +38,8 @@ class _GLFWImage(ct.Structure):
 def _paths(kind, angle):
     if kind == "rotate":
         return _ROTATION
-    if kind == "seek":
-        return _SEEK
-    if kind == "move":
-        return (*_ARROWS, *(tuple((-y, x) for x, y in path) for path in _ARROWS))
+    if kind in ("grab", "grabbing"):
+        return (_OPEN_HAND if kind == "grab" else _CLOSED_HAND,)
     c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     return tuple(tuple((x * c - y * s, x * s + y * c) for x, y in path) for path in _ARROWS)
 
@@ -51,9 +57,12 @@ def _pixels(kind, angle):
         for path in _paths(kind, angle)
     ]
     fill = (255, 193, 82, 255) if kind == "crop" else (248, 250, 255, 255)
-    for color, width in (((12, 16, 24, 255), 4), (fill, 2)):
-        for path in paths:
-            draw.line(path, fill=color, width=width * scale, joint="curve")
+    if kind in ("grab", "grabbing"):
+        draw.polygon(paths[0], fill=fill, outline=(12, 16, 24, 255), width=scale)
+    else:
+        for color, width in (((12, 16, 24, 255), 4), (fill, 2)):
+            for path in paths:
+                draw.line(path, fill=color, width=width * scale, joint="curve")
     return image.resize((_SIZE, _SIZE), Image.Resampling.LANCZOS).tobytes()
 
 
@@ -77,6 +86,8 @@ class NativeCursor:
             glfw.glfwGetCurrentContext.restype = ct.c_void_p
             glfw.glfwCreateCursor.argtypes = [ct.POINTER(_GLFWImage), ct.c_int, ct.c_int]
             glfw.glfwCreateCursor.restype = ct.c_void_p
+            glfw.glfwCreateStandardCursor.argtypes = [ct.c_int]
+            glfw.glfwCreateStandardCursor.restype = ct.c_void_p
             glfw.glfwSetCursor.argtypes = [ct.c_void_p, ct.c_void_p]
             glfw.glfwSetCursor.restype = None
             glfw.glfwDestroyCursor.argtypes = [ct.c_void_p]
@@ -107,6 +118,8 @@ class NativeCursor:
             return
         kind, angle = cue
         key = kind, (round(angle / 15) * 15) % 180
+        if key not in self._handles and key in _STANDARD:
+            self._handles[key] = self._glfw.glfwCreateStandardCursor(_STANDARD[key])
         if key not in self._handles:
             pixels = (ct.c_ubyte * (_SIZE * _SIZE * 4)).from_buffer_copy(_pixels(*key))
             image = _GLFWImage(_SIZE, _SIZE, pixels)

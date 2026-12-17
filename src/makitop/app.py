@@ -11,7 +11,8 @@ from makitop.application.composition import CompositionEditor
 from makitop.application.media import MediaImporter
 from makitop.application.projects import ProjectSession
 from makitop.application.timeline_playback import TimelinePlaybackController
-from makitop.model.media import Media
+from makitop.model.media import Media, MediaKind
+from makitop.model.timeline import MediaClip
 from makitop.storage.recent import RecentProjects, config_dir
 from makitop.ui import (
     home,
@@ -24,7 +25,7 @@ from makitop.ui import (
     win32_window,
 )
 from makitop.ui.assets.style import COLORS, LOGO
-from makitop.ui.dialogs import import_media, message, project_file
+from makitop.ui.dialogs import import_media, message, project_file, unsaved_changes
 from makitop.ui.dialogs.export_video import ExportDialog
 from makitop.ui.native_cursor import NativeCursor
 from makitop.ui.panels import effects as effects_panel
@@ -54,15 +55,22 @@ def main() -> None:
         preview.refresh()
         properties.refresh()
         timeline_panel.refresh()
+        sel = editor.selected
+        if isinstance(sel, MediaClip):
+            if sel.media.kind == MediaKind.AUDIO:
+                effects_panel.set_clip_mode(video=False, audio=True)
+            elif sel.media.kind == MediaKind.VIDEO:
+                effects_panel.set_clip_mode(video=True, audio=True)
+            else:
+                effects_panel.set_clip_mode(video=True, audio=False)
+        else:
+            effects_panel.set_clip_mode(video=True, audio=False)
 
     def composition_error(text):
         message.show("Composition", text)
 
     def select_media(media: Media) -> None:
-        try:
-            editor.add_media(media)
-        except ValueError as exc:
-            composition_error(str(exc))
+        pass  # sélection visuelle uniquement, l'ajout se fait au double-clic
 
     def on_add_to_timeline(media: Media) -> None:
         try:
@@ -118,7 +126,7 @@ def main() -> None:
             playback_controller=playback_controller,
             on_media_selected=select_media,
             on_add_to_timeline=on_add_to_timeline,
-            block_shortcuts=export_dialog.blocks_editor,
+            block_shortcuts=lambda: export_dialog.blocks_editor() or unsaved_changes.blocks_editor(),
             on_add_text=on_add_text,
             on_close=project_file.quit_app,
         )
@@ -184,7 +192,7 @@ def main() -> None:
         properties.bind(editor, composition_error)
         timeline_panel.bind(editor, composition_error)
         effects_panel.bind(apply_effect)
-        transitions_panel.bind(properties.apply_transition)
+        transitions_panel.bind(timeline_panel.apply_transition)
         editor.on_refresh = refresh_editor
         editor.show_montage(0)
         project_file.create(session)
@@ -203,6 +211,7 @@ def main() -> None:
             refresh_project_media()
 
         media_panel.bind_delete_media(_on_media_deleted)
+        media_panel.bind_double_click(on_add_to_timeline)
         importer.on_imported(media_panel.add_media)
         importer.on_imported(lambda _: session.mark_dirty())
         session.on_project_changed(lambda project: refresh_project_media())
@@ -255,14 +264,16 @@ def main() -> None:
                     _poll_error_shown = True
                     message.show("Lecture impossible", str(exc))
 
-            editor_blocked = export_dialog.blocks_editor()
+            editor_blocked = export_dialog.blocks_editor() or unsaved_changes.blocks_editor()
             if not editor_blocked:
                 timeline_panel.tick()
                 media_panel.tick()
                 text_presets.tick()
             export_dialog.tick()
+            unsaved_changes.tick()
             if native_cursor and not editor_blocked and not screens.home_shown():
-                cue = timeline_panel.pointer_cue() or preview.pointer_cue()
+                cue = (timeline_panel.pointer_cue() or timeline_panel.transition_pointer()
+                       or preview.pointer_cue())
             else:
                 cue = None
             if native_cursor:

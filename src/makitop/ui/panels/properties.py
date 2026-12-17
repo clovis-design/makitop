@@ -18,9 +18,8 @@ from makitop.model.composition import (
 from makitop.model.keyframes import GEOMETRY_PROPERTIES, INTERPOLATIONS, PROPERTIES
 from makitop.model.media import MediaKind
 from makitop.model.text import ALIGNMENTS, FONTS, MAX_TEXT_LENGTH
-from makitop.model.timeline import MAX_CLIP_SPEED, MIN_CLIP_SPEED, ImageClip, TextClip
-from makitop.model.transitions import CATALOG as TRANSITIONS
-from makitop.model.transitions import MAX_DURATION, MIN_DURATION
+from makitop.model.timeline import MAX_CLIP_SPEED, MIN_CLIP_SPEED, ImageClip, MediaClip, TextClip
+from makitop.model.transitions import CATALOG as TRANSITION_NAMES, MAX_DURATION, MIN_DURATION
 from makitop.ui.assets.style import COLORS
 from makitop.ui.panels import inspector_icons
 from makitop.ui.scale import px
@@ -30,9 +29,9 @@ TABS = "clip_tabs"
 TAB_VIDEO = "clip_tab_video"
 TAB_AUDIO = "clip_tab_audio"
 TAB_EFFECTS = "clip_tab_effects"
-TAB_TRANSITION = "clip_tab_transition"
 TAB_KEYFRAMES = "clip_tab_keyframes"
 TAB_TEXT = "clip_tab_text"
+TAB_TRANSITION = "clip_tab_transition"
 TEXT_CONTENT = "clip_text_content"
 PANEL_THEME = "inspector_theme"
 HEADER_THEME = "inspector_header_theme"
@@ -48,12 +47,11 @@ _SPEED_PRESETS = (MIN_CLIP_SPEED, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0,
 _ANIMATION_HINT = "◆ Animé : cliquez sur la valeur pour ouvrir sa clé."
 _GEOMETRY_KEYS = frozenset(GEOMETRY_PROPERTIES)
 _ANIMATED_CONTROLS = {
-    "clip_zoom": _GEOMETRY_KEYS,  # Le zoom redimensionne et recentre le calque.
+    "clip_zoom": {"zoom"},
     "clip_pos_x": {"x", "width"},
     "clip_pos_y": {"y", "height"},
-    **{f"clip_crop_{side}": _GEOMETRY_KEYS for side, _ in _CROP_SIDES},
     "inspector_reset_transform": _GEOMETRY_KEYS,
-    "inspector_reset_crop": _GEOMETRY_KEYS,
+    "clip_opacity": {"opacity"},
     "clip_volume": {"volume"},
     "inspector_reset_volume": {"volume"},
     "clip_text_x": {"x"},
@@ -63,6 +61,7 @@ _ANIMATED_CONTROLS = {
 }
 _PRIMARY_KEYS = {
     "clip_zoom": "zoom", "clip_pos_x": "x", "clip_pos_y": "y", "clip_volume": "volume",
+    "clip_opacity": "opacity",
     **{f"clip_text_{field}": field for field, _ in _TEXT_BOX_FIELDS},
 }
 _LABEL_W = px(92)
@@ -111,12 +110,12 @@ def create() -> None:
                     _audio_tab()
                 with dpg.tab(label="Effets", tag=TAB_EFFECTS):
                     _effects_tab()
-                with dpg.tab(label="Transition", tag=TAB_TRANSITION, show=False):
-                    _transition_tab()
                 with dpg.tab(label="Texte", tag=TAB_TEXT, show=False):
                     _text_tab()
                 with dpg.tab(label="Images clés", tag=TAB_KEYFRAMES):
                     _keyframes_tab()
+                with dpg.tab(label="Transition", tag=TAB_TRANSITION, show=False):
+                    _transition_tab()
             dpg.add_spacer(height=px(4))
             dpg.add_button(label="Supprimer le calque", tag="clip_remove", width=-1, height=px(26),
                            callback=lambda: _action("remove_selected"))
@@ -142,6 +141,7 @@ def _video_tab() -> None:
                                              "set_clip_orientation", rotation=v))
                     with dpg.tooltip("clip_rotation"):
                         dpg.add_text("Vous pouvez aussi tirer la poignée ronde dans le lecteur.")
+                        dpg.add_text("Ctrl+clic pour saisir une valeur précise.")
                 with _row("Miroir"), dpg.group(horizontal=True):
                     dpg.add_checkbox(label="Horizontal", tag="clip_flip_horizontal",
                                      callback=lambda s, v: _action(
@@ -153,6 +153,12 @@ def _video_tab() -> None:
                                          "set_clip_orientation", flip_vertical=v))
                     with dpg.tooltip("clip_flip_vertical"):
                         dpg.add_text("Échange le haut et le bas de l’image.")
+                with _animated_row("Opacité", "clip_opacity"):
+                    dpg.add_slider_float(tag="clip_opacity", width=-1, min_value=0,
+                                         max_value=100, format="%.0f%%", clamped=True,
+                                         callback=lambda s, v: _set_opacity(v))
+                    with dpg.tooltip("clip_opacity"):
+                        dpg.add_text("Ctrl+clic pour saisir une valeur précise.")
         with _section("crop", "Recadrage", on_reset=_reset_crop):
             with _rows():
                 for side, label in _CROP_SIDES:
@@ -211,8 +217,24 @@ def _audio_tab() -> None:
                     dpg.add_slider_float(tag="clip_volume", width=-1, min_value=0,
                                          max_value=200, format="%.0f %%",
                                          callback=_set_volume)
+                    with dpg.tooltip("clip_volume"):
+                        dpg.add_text("Ctrl+clic pour saisir une valeur précise.")
                 with _row("Muet"):
                     dpg.add_checkbox(tag="clip_muted", callback=lambda s, v: _update(muted=v))
+        with _section("audio_fades", "Fondu"):
+            with _rows():
+                with _row("Entrée (s)"):
+                    dpg.add_slider_float(tag="clip_audio_fade_in", width=-1, min_value=0,
+                                         max_value=30, format="%.2f s", clamped=True,
+                                         callback=lambda s, v: _update(audio_fade_in=v))
+                    with dpg.tooltip("clip_audio_fade_in"):
+                        dpg.add_text("Ctrl+clic pour saisir une valeur précise.")
+                with _row("Sortie (s)"):
+                    dpg.add_slider_float(tag="clip_audio_fade_out", width=-1, min_value=0,
+                                         max_value=30, format="%.2f s", clamped=True,
+                                         callback=lambda s, v: _update(audio_fade_out=v))
+                    with dpg.tooltip("clip_audio_fade_out"):
+                        dpg.add_text("Ctrl+clic pour saisir une valeur précise.")
 
 
 def _effects_tab() -> None:
@@ -222,20 +244,15 @@ def _effects_tab() -> None:
 
 
 def _transition_tab() -> None:
-    dpg.add_text("", tag="clip_transition_name", wrap=0)
-    dpg.add_text("", tag="clip_transition_info", wrap=0, color=COLORS["label_muted"])
+    dpg.add_text("", tag="junction_title", wrap=0)
+    dpg.add_text("", tag="prop_transition_name", wrap=0)
+    dpg.add_text("", tag="prop_transition_info", wrap=0, color=COLORS["label_muted"])
     with _rows(), _row("Durée (s)"):
-        dpg.add_input_float(tag="clip_transition_duration", width=-1, step=0, on_enter=True,
+        dpg.add_input_float(tag="prop_transition_duration", width=-1, step=0, on_enter=True,
                             format="%.2f", min_value=MIN_DURATION, max_value=MAX_DURATION,
                             callback=lambda s, v: _action("set_transition_duration", v))
-    dpg.add_button(label="Retirer la transition", width=-1, tag="clip_transition_remove",
+    dpg.add_button(label="Supprimer la transition", width=-1, tag="prop_transition_remove",
                    callback=lambda: _action("remove_transition"))
-
-
-def apply_transition(kind):
-    _action("apply_transition", kind)
-    if _editor is not None and _editor.selected_transition is not None:
-        dpg.set_value(TABS, TAB_TRANSITION)
 
 
 def _text_tab() -> None:
@@ -367,12 +384,12 @@ def _animated_field_tag(control):
 def _animated_row(label, control):
     with _row(label):
         yield
-        # L'affichage non éditable ouvre la clé sans modifier la valeur.
+        # L’affichage non éditable ouvre la clé sans modifier la valeur.
         tag = _animated_field_tag(control)
         dpg.add_button(tag=tag, label="◆ Animé ›", width=-1, show=False,
                        callback=_open_animated_value, user_data=control)
         dpg.bind_item_theme(tag, ANIMATED_FIELD_THEME)
-        with dpg.tooltip(tag):
+        with dpg.tooltip(tag, tag=f"{tag}_tooltip", show=False):
             dpg.add_text("Ouvrir l’image clé qui pilote ce réglage.")
 
 
@@ -451,6 +468,17 @@ def bind(editor, on_error):
     refresh()
 
 
+def focus_junction():
+    dpg.set_value(TABS, TAB_TRANSITION)
+    dpg.focus_item("prop_transition_duration")
+
+
+def apply_transition(kind):
+    _action("apply_transition", kind)
+    if _editor is not None and _editor.selected_transition is not None:
+        dpg.set_value(TABS, TAB_TRANSITION)
+
+
 def refresh():
     global _text_editing
     clip = _editor.selected if _editor else None
@@ -460,7 +488,24 @@ def refresh():
     dpg.set_value("clip_name", clip.label if clip else _EMPTY)
     if clip is None:
         return
-    _refresh_transition()
+    transition = _editor.selected_transition
+    span = _editor.selected_transition_span() if transition else None
+    has_transition = _editor.transition_inspect_mode and transition is not None
+    dpg.configure_item(TAB_TRANSITION, show=has_transition)
+    if span is not None:
+        start, end = span.bounds_for(transition)
+        max_dur = min(span.outgoing.duration, span.incoming.duration)
+        dpg.set_value("junction_title", f"Transition : {TRANSITION_NAMES[transition.kind]}")
+        dpg.set_value("prop_transition_name", TRANSITION_NAMES.get(transition.kind, str(transition.kind)))
+        dpg.configure_item("prop_transition_duration", max_value=max_dur)
+        dpg.set_value("prop_transition_duration", end - start)
+    if _editor.transition_inspect_mode and span is not None:
+        for tab in (TAB_VIDEO, TAB_AUDIO, TAB_EFFECTS, TAB_TEXT, TAB_KEYFRAMES):
+            dpg.configure_item(tab, show=False)
+        dpg.set_value(TABS, TAB_TRANSITION)
+        dpg.configure_item("clip_remove", show=False)
+        return
+    dpg.configure_item("clip_remove", show=True)
     _refresh_animation_locks(clip)
     is_text = isinstance(clip, TextClip)
     for tab in (TAB_VIDEO, TAB_EFFECTS):
@@ -476,9 +521,14 @@ def refresh():
         _refresh_text(clip)
         _refresh_keyframes(clip)
         return
-    if text_tab_active:
-        dpg.set_value(TABS, TAB_VIDEO)
     is_image = isinstance(clip, ImageClip)
+    is_audio = clip.media.kind == MediaKind.AUDIO
+    dpg.configure_item(TAB_VIDEO, show=not is_audio, label="Image" if is_image else "Vidéo")
+    dpg.configure_item(TAB_EFFECTS, show=True)
+    if text_tab_active or (is_audio and dpg.get_value(TABS) in (
+        TAB_VIDEO, dpg.get_alias_id(TAB_VIDEO),
+    )):
+        dpg.set_value(TABS, TAB_AUDIO if is_audio else TAB_VIDEO)
     dpg.set_value("clip_subtitle", _subtitle(clip))
     dpg.set_value("clip_track", clip.track + 1)
     dpg.set_value("clip_start", clip.timeline_start)
@@ -494,14 +544,21 @@ def refresh():
         minutes, seconds = divmod(round(clip.duration, 2), 60)
         duration = f"{int(minutes)} min {seconds:05.2f} s" if minutes else f"{seconds:.2f} s"
         dpg.set_value("clip_speed_duration", duration)
-    dpg.configure_item("clip_geometry", show=clip.media.kind != MediaKind.AUDIO)
+    dpg.configure_item("clip_geometry", show=not is_audio)
     _refresh_geometry(clip.transform)
+    dpg.set_value("clip_opacity", clip.opacity * 100)
     has_audio = clip.media.has_audio and not is_image
     dpg.configure_item(TAB_AUDIO, show=has_audio)
     if not has_audio and dpg.get_value(TABS) in (TAB_AUDIO, dpg.get_alias_id(TAB_AUDIO)):
         dpg.set_value(TABS, dpg.get_alias_id(TAB_VIDEO))
     dpg.set_value("clip_volume", clip.volume * 100)
     dpg.set_value("clip_muted", clip.muted)
+    if has_audio and isinstance(clip, MediaClip):
+        max_fade = clip.duration / 2
+        dpg.configure_item("clip_audio_fade_in", max_value=max_fade)
+        dpg.configure_item("clip_audio_fade_out", max_value=max_fade)
+        dpg.set_value("clip_audio_fade_in", clip.audio_fade_in)
+        dpg.set_value("clip_audio_fade_out", clip.audio_fade_out)
     _refresh_effects(clip)
     _refresh_keyframes(clip)
 
@@ -532,7 +589,7 @@ def _refresh_keyframes(clip):
         dpg.configure_item(f"keyframe_row_{name}",
                            show=is_text or clip.media.kind != MediaKind.AUDIO)
     dpg.configure_item("keyframe_row_volume", show=not is_text and clip.media.has_audio)
-    dpg.configure_item("keyframe_row_opacity", show=is_text)
+    dpg.configure_item("keyframe_row_opacity", show="opacity" in clip.keyframe_properties)
     tick(_editor.playback.current_time())
     if dpg.does_alias_exist("keyframe_edit"):
         selected = next((k for k in clip.keyframes
@@ -551,25 +608,6 @@ def _refresh_keyframes(clip):
                 label = next(k for k, v in INTERPOLATIONS.items() if v == selected.interpolation)
                 dpg.set_value("keyframe_interpolation", label)
 
-def _refresh_transition():
-    transition = _editor.selected_transition
-    dpg.configure_item(TAB_TRANSITION, show=transition is not None)
-    if transition is None:
-        if dpg.get_value(TABS) in (TAB_TRANSITION, dpg.get_alias_id(TAB_TRANSITION)):
-            dpg.set_value(TABS, TAB_VIDEO)
-        return
-    dpg.set_value("clip_transition_name", TRANSITIONS[transition.kind])
-    dpg.set_value("clip_transition_duration", transition.duration)
-    spans = _editor.project.timeline.transition_spans()
-    span = next((item for item in spans if item.transition == transition), None)
-    if span is None:
-        info = "Inactive : vérifiez la jonction des clips et les transitions voisines."
-    else:
-        info = f"Durée utilisée : {span.end - span.start:.2f} s · Depuis {span.outgoing.media.name}"
-    dpg.set_value("clip_transition_info", info)
-
-
-
 def _refresh_animation_locks(clip):
     animated = {key.property for key in clip.keyframes}
     for tag, properties in _ANIMATED_CONTROLS.items():
@@ -579,8 +617,11 @@ def _refresh_animation_locks(clip):
         if dpg.does_item_exist(display):
             dpg.configure_item(tag, show=not locked)
             dpg.configure_item(display, show=locked)
+            tooltip = f"{display}_tooltip"
+            if dpg.does_alias_exist(tooltip):
+                dpg.configure_item(tooltip, show=locked)
     for tab, properties in (
-        ("video", _GEOMETRY_KEYS), ("audio", {"volume"}), ("text", _GEOMETRY_KEYS),
+        ("video", _GEOMETRY_KEYS | {"opacity"}), ("audio", {"volume"}), ("text", _GEOMETRY_KEYS),
     ):
         dpg.configure_item(f"inspector_animation_hint_{tab}",
                            show=bool(animated.intersection(properties)))
@@ -789,6 +830,8 @@ def _effect_row(index, spec):
                                          min_value=spec.min * scale,
                                          max_value=spec.max * scale, format=fmt,
                                          user_data=(index, scale), callback=_effect_changed)
+                    with dpg.tooltip(effect_slider_tag(index)):
+                        dpg.add_text("Ctrl+clic pour saisir une valeur précise.")
 
 
 # --- Modifications --------------------------------------------------------------
@@ -796,6 +839,11 @@ def _effect_row(index, spec):
 def _effect_changed(sender, value, user_data):
     index, scale = user_data
     _action("update_effect", index, value / scale)
+
+
+def _set_opacity(percent):
+    if _selected() is not None and not _is_locked("clip_opacity"):
+        _action("set_animated_value", "opacity", percent / 100)
 
 
 def _set_zoom(percent):

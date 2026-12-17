@@ -12,6 +12,7 @@ from makitop.ui.panels.timeline.panel import (
     bind_redo,
     update_undo_redo_buttons,
     bind_cut,
+    bind_close_gap,
     bind_delete,
     bind_duplicate,
     bind_paste,
@@ -21,6 +22,9 @@ from makitop.ui.panels.timeline.panel import (
     bind_keyframes,
     bind_media_drop,
     bind_text_drop,
+    bind_transition_actions,
+    transition_pointer,
+    set_transition_controls,
     bind_seek,
     bind_select,
     bind_track_reordered,
@@ -47,11 +51,21 @@ __all__ = [
 
 _editor = None
 _last_project_id: int | None = None
+_on_error = None
+
+
+def apply_transition(kind):
+    try:
+        _editor.apply_transition(kind)
+    except ValueError as exc:
+        if _on_error:
+            _on_error(str(exc))
 
 
 def bind(editor, on_error=None) -> None:
-    global _editor
+    global _editor, _on_error
     _editor = editor
+    _on_error = on_error
     from makitop.ui.panels import media as media_panel
     bind_seek(editor.seek)
     bind_delete(lambda clip: _bridge_delete(editor, clip))
@@ -70,6 +84,7 @@ def bind(editor, on_error=None) -> None:
     bind_zoom(editor.set_timeline_zoom)
     bind_get_dragging_media(media_panel.get_dragging_media)
     bind_media_drop(lambda media, start, row: _bridge_media_drop(editor, media, start, row))
+    bind_close_gap(lambda clips, duration: editor.close_gap(clips, duration))
     from makitop.ui.panels import text_presets
     bind_get_dragging_text(text_presets.get_dragging_text)
     bind_text_drop(lambda kind, start, row: _bridge_text_drop(editor, kind, start, row))
@@ -99,6 +114,8 @@ def bind(editor, on_error=None) -> None:
     bind_keyframes(
         lambda *args: key_action("select_keyframe", *args), move_key, add_key,
     )
+    from makitop.ui.panels.properties import focus_junction
+    bind_transition_actions(key_action, focus_junction)
 
 
 def refresh() -> None:
@@ -108,8 +125,10 @@ def refresh() -> None:
     project_id = id(_editor.project)
     is_new_project = project_id != _last_project_id
     model = _editor.project.timeline
+    set_transition_controls(_editor.clip_transitions, _editor.transition_index)
     set_clips(model.clips, _editor.selected_id, _editor.selected_keyframe,
-              model.transition_spans())
+              model.transition_spans(),
+              transition_inspect_mode=_editor.transition_inspect_mode)
     update_undo_redo_buttons(_editor.can_undo, _editor.can_redo)
     if is_new_project:
         _last_project_id = project_id

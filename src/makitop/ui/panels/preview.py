@@ -78,6 +78,7 @@ _playback = None
 _shown_playing = False
 _on_error = None
 _gesture = None
+_drag_undo_pushed = False
 _scrubbing = False
 _fullscreen = False
 _on_toggle_fullscreen = None
@@ -575,6 +576,9 @@ def _draw_selection():
     clip = _editor.selected if _editor is not None else None
     if clip is not None and not (clip.timeline_start <= _time < clip.timeline_end):
         clip = None
+    if (clip is not None and not isinstance(clip, TextClip)
+            and clip.media.kind == MediaKind.AUDIO):
+        clip = None
     bounds = _bounds(clip) if clip is not None else None
     empty = _is_empty()
     crop = _crop_enabled(clip)
@@ -685,16 +689,22 @@ def _gesture_cue(mode, handle, bounds, rotation):
 def pointer_cue():
     can_seek = _duration() > 0
     if can_seek and _scrubbing:
-        return "seek", 0
+        return "pointer", 0
     if (_gesture is not None and _editor is not None
             and not _fullscreen):
         clip_id, original, bounds, _, mode, handle, _ = _gesture
         if _editor.selected_id == clip_id:
+            if handle == "move":
+                return "grabbing", 0
             return _gesture_cue(mode, handle, bounds, original.rotation)
     if dpg.is_mouse_button_down(dpg.mvMouseButton_Left):
         return None
     if can_seek and dpg.is_item_hovered(SCRUBBER):
-        return "seek", 0
+        return "pointer", 0
+    if any(dpg.is_item_hovered(tag) for tag in (
+        "transport_start", "transport_stop", PLAY_BUTTON, "transport_end", FULLSCREEN_BUTTON,
+    )):
+        return "pointer", 0
     if _editor is None or _fullscreen:
         return None
     if not dpg.is_item_hovered(CANVAS):
@@ -702,17 +712,20 @@ def pointer_cue():
     clip, handle = _target_at(_mouse())
     if clip is None:
         return None
+    if handle == "move":
+        return "grab", 0
     mode = "crop" if _crop_enabled(clip) else "resize"
     return _gesture_cue(mode, handle, _bounds(clip), _rotation(clip))
 
 
 def _click():
-    global _gesture
+    global _gesture, _drag_undo_pushed
     if _editor is None or _fullscreen:
         return
     point = _mouse()
     selected, handle = _target_at(point)
     _editor.select(selected.id if selected else None)
+    _drag_undo_pushed = False
     if selected:
         _editor.playback.pause()
         time = _time - selected.timeline_start
@@ -731,6 +744,7 @@ def _drag():
     point = _mouse()
 
     def apply():
+        global _drag_undo_pushed
         clip = _editor.selected
         if clip is None or clip.id != clip_id:
             return
@@ -740,9 +754,12 @@ def _drag():
             sw, sh = _size
             dx, dy = (point[0] - cx) * sw, (point[1] - cy) * sh
             if math.hypot(dx, dy) > scale.pxf(5):
+                if not _drag_undo_pushed:
+                    _editor.push_undo()
+                    _drag_undo_pushed = True
                 initial = math.atan2((origin[1] - cy) * sh, (origin[0] - cx) * sw)
                 angle = original.rotation + math.degrees(math.atan2(dy, dx) - initial)
-                _editor.set_clip_orientation(rotation=round(angle, 1))
+                _editor.set_clip_orientation(rotation=round(angle, 1), push_undo=False)
             return
         delta = point[0] - origin[0], point[1] - origin[1]
         rotated_resize = bool(original.rotation and handle != "move")
@@ -766,7 +783,11 @@ def _drag():
                 transform = replace(transform, stretch=text_box.stretch)
             if any(key.property == "zoom" for key in clip.keyframes):
                 if transform != clip.transform_at(time):
-                    _editor.resize_animated_box(transform, original.width / raw_box.width)
+                    if not _drag_undo_pushed:
+                        _editor.push_undo()
+                        _drag_undo_pushed = True
+                    _editor.resize_animated_box(transform, original.width / raw_box.width,
+                                                push_undo=False)
                 return
         if text_box is not None and handle == "move":
             transform = replace(text_box,
@@ -774,12 +795,18 @@ def _drag():
                                 y=max(-8, min(8, text_box.y + transform.y - original.y)))
         elif text_box is not None and any(key.property == "zoom" for key in clip.keyframes):
             if abs(transform.width - clip.transform_at(time).width) > 1e-9:
-                _editor.set_animated_value("zoom", transform.width)
+                if not _drag_undo_pushed:
+                    _editor.push_undo()
+                    _drag_undo_pushed = True
+                _editor.set_animated_value("zoom", transform.width, push_undo=False)
             return
         current = (clip.unzoomed_transform_at(time) if text_box is not None
                    else clip.transform_at(time))
         if transform != current:
-            _editor.update_clip(clip_id, transform=transform)
+            if not _drag_undo_pushed:
+                _editor.push_undo()
+                _drag_undo_pushed = True
+            _editor.update_clip(clip_id, transform=transform, push_undo=False)
     _call(apply)
 
 

@@ -22,6 +22,8 @@ class CompositionEditor:
         self.on_refresh = on_refresh
         self.selected_id = None
         self.selected_keyframe = None
+        self.transition_index = 0
+        self.transition_inspect_mode = False
         self._clipboard = None
         self._undo_stack: list = []
         self._redo_stack: list = []
@@ -45,9 +47,11 @@ class CompositionEditor:
     def _new_clip(media, start, track):
         if media.kind == MediaKind.IMAGE:
             return ImageClip(start, media, 5.0, track=track)
-        if media.kind != MediaKind.VIDEO or not media.duration or media.duration <= 0:
-            raise ValueError("Choisissez une vidéo lisible ou une image.")
-        return MediaClip(start, media, 0, media.duration, track=track)
+        if media.kind in (MediaKind.VIDEO, MediaKind.AUDIO):
+            if not media.duration or media.duration <= 0:
+                raise ValueError("Ce fichier ne contient pas de piste lisible.")
+            return MediaClip(start, media, 0, media.duration, track=track)
+        raise ValueError("Format non supporté.")
 
     def add_media(self, media, start=None):
         self.push_undo()
@@ -92,7 +96,8 @@ class CompositionEditor:
             if style != clip.style:
                 self.update_clip(clip.id, style=style)
 
-    def set_clip_orientation(self, *, rotation=None, flip_horizontal=None, flip_vertical=None):
+    def set_clip_orientation(self, *, rotation=None, flip_horizontal=None, flip_vertical=None,
+                             push_undo: bool = True):
         clip = self.selected
         if clip is None or isinstance(clip, TextClip) or clip.media.kind == MediaKind.AUDIO:
             return
@@ -105,7 +110,8 @@ class CompositionEditor:
             flip_vertical=transform.flip_vertical if flip_vertical is None else flip_vertical,
         )
         if updated != transform:
-            self.update_clip(clip.id, transform=updated, animate_transform=False)
+            self.update_clip(clip.id, transform=updated, animate_transform=False,
+                             push_undo=push_undo)
 
     def set_clip_speed(self, speed):
         clip = self.selected
@@ -125,7 +131,7 @@ class CompositionEditor:
             self.selected_keyframe = (name, time * factor)
         self.update_clip(clip.id, speed=updated.speed, keyframes=keys, position=current)
 
-    def resize_animated_box(self, displayed, zoom_scale):
+    def resize_animated_box(self, displayed, zoom_scale, push_undo: bool = True):
         """Applique la boîte visible en tenant compte d'une courbe de zoom existante."""
         clip = self.selected
         if clip is None:
@@ -154,35 +160,89 @@ class CompositionEditor:
             selected = ("zoom", time)
         transform = replace(box, **base)
         self.selected_keyframe = selected
-        self.update_clip(clip.id, transform=transform, keyframes=keys, animate_transform=False)
+        self.update_clip(clip.id, transform=transform, keyframes=keys, animate_transform=False,
+                         push_undo=push_undo)
 
     def select(self, clip_id):
         if clip_id != self.selected_id:
             self.selected_keyframe = None
+            self.transition_index = 0
+        self.transition_inspect_mode = False
         self.selected_id = clip_id
         self.on_refresh()
 
     @property
+    def clip_transitions(self):
+        return tuple(t for t in self.project.timeline.transitions
+                     if t.incoming_id == self.selected_id)
+
+    @property
     def selected_transition(self):
-        return next((t for t in self.project.timeline.transitions
-                     if t.incoming_id == self.selected_id), None)
+        stack = self.clip_transitions
+        return stack[min(self.transition_index, len(stack) - 1)] if stack else None
+
+    def select_transition(self, index):
+        if 0 <= index < len(self.clip_transitions):
+            self.transition_index = index
+            self.inspect_transition(self.selected_id)
+
+    def inspect_transition(self, incoming_id):
+        """Afficher la jonction dans le lecteur sans modifier le montage ni l'historique."""
+        self.transition_inspect_mode = True
+        if self.selected_id != incoming_id:
+            self.selected_id, self.selected_keyframe, self.transition_index = incoming_id, None, 0
+        span = self.selected_transition_span()
+        if span is not None:
+            self.playback.pause()
+            self.show_montage(sum(span.bounds_for(self.selected_transition)) / 2)
+        else:
+            self.on_refresh()
+
+    def selected_transition_span(self):
+        return next((span for span in self.project.timeline.transition_spans()
+                     if span.incoming.id == self.selected_id), None)
+
+    def _set_transition_stack(self, stack):
+        timeline = self.project.timeline
+        timeline.transitions = tuple(t for t in timeline.transitions
+                                     if t.incoming_id != self.selected_id) + tuple(stack)
+
+    def move_transition(self, offset):
+        stack = list(self.clip_transitions)
+        i = self.transition_index
+        j = i + offset
+        if not (0 <= i < len(stack) and 0 <= j < len(stack)):
+            return
+        self.push_undo()
+        stack.insert(j, stack.pop(i))
+        self.transition_index = j
+        self._set_transition_stack(stack)
+        self._preview_transition(stack[j])
+
+    def _clip_allows_transition(self, clip):
+        return isinstance(clip, TextClip) or (
+            isinstance(clip, (ImageClip, MediaClip))
+            and clip.media.kind != MediaKind.AUDIO
+        )
 
     def apply_transition(self, kind):
         incoming = self.selected
-        if (not isinstance(incoming, (ImageClip, MediaClip))
-                or incoming.media.kind == MediaKind.AUDIO):
+        if not self._clip_allows_transition(incoming):
             raise ValueError("Sélectionnez le clip d’arrivée dans la timeline.")
         timeline = self.project.timeline
         previous = self.selected_transition
         cut = incoming.timeline_start
         candidates = [
-            clip for clip in timeline.clips if isinstance(clip, (ImageClip, MediaClip))
-            and clip.media.kind != MediaKind.AUDIO
+            clip for clip in timeline.clips
+            if self._clip_allows_transition(clip)
+            and clip.track == incoming.track
             and clip.timeline_start < cut - 1e-8
             and clip.timeline_end >= cut - 1 / timeline.fps - 1e-8
         ]
         if not candidates:
             raise ValueError("Le clip d’arrivée doit toucher ou chevaucher un clip précédent.")
+        if previous and all(c.id != previous.outgoing_id for c in candidates):
+            raise ValueError("Rapprochez les clips de la jonction existante.")
         outgoing = max(candidates, key=lambda clip: (
             previous is not None and clip.id == previous.outgoing_id,
             clip.track == incoming.track, clip.timeline_start, clip.track,
@@ -193,41 +253,55 @@ class CompositionEditor:
         transition = Transition(
             outgoing.id, incoming.id, kind, previous.duration if previous else 0.8,
         )
-        span = span_for(transition, outgoing, incoming, 1 / timeline.fps)
+        stack = (*self.clip_transitions, transition)
+        span = span_for(stack, outgoing, incoming, 1 / timeline.fps)
         if span is None:
             raise ValueError("Impossible de placer une transition à cette jonction.")
-        if transition == previous:
-            self._preview_transition(transition)
-            return
         self.push_undo()
-        timeline.transitions = (*(
-            t for t in timeline.transitions if t.incoming_id != incoming.id
-        ), transition)
+        self._set_transition_stack(stack)
+        self.transition_index = len(stack) - 1
         self._preview_transition(transition)
 
     def set_transition_duration(self, seconds):
         current = self.selected_transition
         if current is None:
             return
-        updated = replace(current, duration=round(seconds, 3))
+        span = self.selected_transition_span()
+        if span is not None:
+            max_dur = min(span.outgoing.duration, span.incoming.duration)
+            seconds = min(seconds, max_dur)
+        updated = replace(current, duration=round(max(seconds, 0.05), 3), before=None)
+        self._update_transition(current, updated)
+
+    def set_transition_sides(self, before, after):
+        current = self.selected_transition
+        if current is not None:
+            self._update_transition(current, replace(current, duration=round(before + after, 6),
+                                                     before=round(before, 6)))
+
+    def _update_transition(self, current, updated):
         if updated == current:
             return
         self.push_undo()
-        timeline = self.project.timeline
-        timeline.transitions = tuple(updated if t is current else t for t in timeline.transitions)
+        stack = list(self.clip_transitions)
+        stack[min(self.transition_index, len(stack) - 1)] = updated
+        self._set_transition_stack(stack)
         self._preview_transition(updated)
 
     def _preview_transition(self, transition):
         spans = self.project.timeline.transition_spans()
-        span = next((item for item in spans if item.transition == transition), None)
-        self._edited((span.start + span.end) / 2 if span is not None else None)
+        span = next((item for item in spans if item.incoming.id == transition.incoming_id), None)
+        self._edited(sum(span.bounds_for(transition)) / 2 if span is not None else None)
 
     def remove_transition(self):
         current = self.selected_transition
         if current is not None:
             self.push_undo()
-            timeline = self.project.timeline
-            timeline.transitions = tuple(t for t in timeline.transitions if t is not current)
+            stack = list(self.clip_transitions)
+            index = min(self.transition_index, len(stack) - 1)
+            stack.pop(index)
+            self._set_transition_stack(stack)
+            self.transition_index = max(0, min(index, len(stack) - 1))
             self._edited()
 
     def update_clip(self, clip_id, *, position=None, animate_transform=True,
@@ -279,7 +353,7 @@ class CompositionEditor:
         mode = existing.interpolation if existing else "linear"
         return upsert(keys, Keyframe(property, time, value, mode))
 
-    def set_animated_value(self, property, value):
+    def set_animated_value(self, property, value, push_undo: bool = True):
         clip = self.selected
         if clip is None:
             return
@@ -289,17 +363,26 @@ class CompositionEditor:
                 keys = self._value_key(clip.keyframes, "zoom", time, value)
                 replace(clip, keyframes=keys).transform_at(time)
                 self.selected_keyframe = ("zoom", time)
-                self.update_clip(clip.id, keyframes=keys)
+                self.update_clip(clip.id, keyframes=keys, push_undo=push_undo)
             else:
-                self.update_clip(clip.id, transform=with_zoom(clip.transform, value))
+                self.update_clip(clip.id, transform=with_zoom(clip.transform, value),
+                                 push_undo=push_undo)
         elif property == "volume":
-            self.update_clip(clip.id, volume=value)
+            self.update_clip(clip.id, volume=value, push_undo=push_undo)
+        elif property == "opacity":
+            if curve(clip.keyframes, "opacity"):
+                time = self.keyframe_time()
+                keys = upsert(clip.keyframes, Keyframe("opacity", time, value))
+                self.selected_keyframe = ("opacity", time)
+                self.update_clip(clip.id, keyframes=keys, push_undo=push_undo)
+            else:
+                self.update_clip(clip.id, opacity=value, push_undo=push_undo)
         else:
             time = self.keyframe_time()
             transform = (clip.unzoomed_transform_at(time) if isinstance(clip, TextClip)
                          else clip.transform_at(time))
             transform = replace(transform, **{property: value})
-            self.update_clip(clip.id, transform=transform)
+            self.update_clip(clip.id, transform=transform, push_undo=push_undo)
 
     def set_selected_keyframe_value(self, value):
         """Modifie la clé sélectionnée, indépendamment de la tête de lecture."""
@@ -507,6 +590,8 @@ class CompositionEditor:
     def _kf_default(clip, prop):
         if prop == "volume":
             return clip.volume
+        if prop == "opacity":
+            return clip.opacity
         if prop == "zoom":
             return clip.transform.width
         return getattr(clip.transform, prop, 1.0)
@@ -518,6 +603,8 @@ class CompositionEditor:
             c for c in timeline.clips
             if c.timeline_start + 1e-6 < t < c.timeline_end - 1e-6
         ]
+        if self.selected_id is not None:
+            clips_to_split = [c for c in clips_to_split if c.id == self.selected_id]
         if not clips_to_split:
             return
         self.push_undo()
@@ -609,6 +696,12 @@ class CompositionEditor:
         self.selected_id = new_id
         self._edited(new_start)
 
+    def close_gap(self, clips_after, gap_duration: float) -> None:
+        self.push_undo()
+        for clip in clips_after:
+            clip.timeline_start -= gap_duration
+        self._edited()
+
     def duplicate_selected(self):
         clip = self.selected
         if clip is None:
@@ -644,6 +737,7 @@ class CompositionEditor:
             "timeline": copy.deepcopy(self.project.timeline),
             "selected_id": self.selected_id,
             "selected_keyframe": self.selected_keyframe,
+            "transition_index": self.transition_index,
             "position": self.playback.current_time(),
         })
         if len(self._undo_stack) > self._MAX_UNDO:
@@ -657,6 +751,7 @@ class CompositionEditor:
             "timeline": copy.deepcopy(self.project.timeline),
             "selected_id": self.selected_id,
             "selected_keyframe": self.selected_keyframe,
+            "transition_index": self.transition_index,
             "position": self.playback.current_time(),
         })
         self._restore(self._undo_stack.pop())
@@ -668,6 +763,7 @@ class CompositionEditor:
             "timeline": copy.deepcopy(self.project.timeline),
             "selected_id": self.selected_id,
             "selected_keyframe": self.selected_keyframe,
+            "transition_index": self.transition_index,
             "position": self.playback.current_time(),
         })
         self._restore(self._redo_stack.pop())
@@ -676,6 +772,7 @@ class CompositionEditor:
         self.project.timeline = snapshot["timeline"]
         self.selected_id = snapshot["selected_id"]
         self.selected_keyframe = snapshot["selected_keyframe"]
+        self.transition_index = snapshot["transition_index"]
         playing = self.playback.is_playing()
         self.session.mark_dirty()
         self.show_montage(snapshot["position"])

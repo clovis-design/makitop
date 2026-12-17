@@ -24,6 +24,7 @@ class TimelineRenderer:
         self.width, self.height = width or 640, height or 360
         self.preview_height = 720
         self.cache = FrameCache(cache_bytes)
+        self.xfades = {}
         self.decoders = OrderedDict()
 
     def set_preview_height(self, height):
@@ -54,6 +55,7 @@ class TimelineRenderer:
             clips = [c for c in clips if c.id not in hidden]
         if active:
             return self._render_transitions(clips, active, time, frame_index, width, height)
+        self.xfades.clear()
         sources = []
         local_times = [time - c.timeline_start for c in clips]
         transforms = [c.transform_at(t) for c, t in zip(clips, local_times, strict=True)]
@@ -69,6 +71,7 @@ class TimelineRenderer:
         # du clip fait alors partie de la clé.
         key = ("composition", width, height, tuple(
             (s, transform, c.track, c.effects,
+             round(c.opacity_at(t), 4) if not isinstance(c, TextClip) else None,
              (round(t, 6), c.duration)
              if any(e.kind in TIME_DEPENDENT for e in c.effects) else None)
             for s, c, t, transform in zip(sources, clips, local_times, transforms, strict=True)))
@@ -86,7 +89,8 @@ class TimelineRenderer:
                 continue
             image = self._source(clip, identity, source_time)
             self._composite(result, image, transform, clip.effects,
-                            local_t, clip.duration, frame_index)
+                            local_t, clip.duration, frame_index,
+                            clip.opacity_at(local_t))
         self.cache.put(key, result)
         return result
 
@@ -95,7 +99,7 @@ class TimelineRenderer:
         stat = clip.media.path.stat()
         return str(clip.media.path.resolve()), stat.st_mtime_ns, stat.st_size
 
-    def _draw_at(self, canvas, clip, time, frame_index):
+    def _draw_at(self, canvas, clip, time, frame_index, identity=None):
         local = min(clip.duration, max(0, time - clip.timeline_start))
         transform = clip.transform_at(local)
         if isinstance(clip, TextClip):
@@ -109,25 +113,59 @@ class TimelineRenderer:
             source = max(0, clip.source_start + (time - clip.timeline_start) * clip.speed)
             if clip.media.duration is not None:
                 source = min(source, max(0, clip.media.duration - 1e-6))
-        image = self._source(clip, self._identity(clip), source)
-        self._composite(canvas, image, transform, clip.effects, local, clip.duration, frame_index)
+        image = self._source(clip, identity or self._identity(clip), source)
+        self._composite(canvas, image, transform, clip.effects, local, clip.duration, frame_index,
+                        clip.opacity_at(local))
+
+    def _transition_layer(self, clip, time, frame_index, width, height):
+        key = identity = None
+        if isinstance(clip, ImageClip) and not any(e.kind in TIME_DEPENDENT for e in clip.effects):
+            local = min(clip.duration, max(0, time - clip.timeline_start))
+            identity = self._identity(clip)
+            key = ("transition-layer", width, height, identity, clip.transform_at(local),
+                   clip.effects)
+            cached = self.cache.get(key)
+            if cached is not None:
+                return cached
+        layer = np.zeros((height, width, 4), dtype=np.uint8)
+        self._draw_at(layer, clip, time, frame_index, identity)
+        if key is not None:
+            self.cache.put(key, layer)
+        return layer
 
     def _render_transitions(self, clips, spans, time, frame_index, width, height):
-        result = np.zeros((height, width, 3), dtype=np.uint8)
+        result = None
+        streams = {}
         layers = [(clip.track, clip, None) for clip in clips]
         layers.extend((max(span.incoming.track, span.outgoing.track), None, span)
                       for span in spans)
         for _, clip, span in sorted(layers, key=lambda entry: entry[0]):
             if span is None:
+                if result is None:
+                    result = np.zeros((height, width, 3), dtype=np.uint8)
                 self._draw_at(result, clip, time, frame_index)
                 continue
-            a = np.zeros((height, width, 4), dtype=np.uint8)
-            b = np.zeros_like(a)
-            self._draw_at(a, span.outgoing, time, frame_index)
-            self._draw_at(b, span.incoming, time, frame_index)
-            rgba = transitions.blend(a, b, span.transition.kind, span.progress(time))
-            alpha = rgba[..., 3:4].astype(np.float32) / 255
-            result[:] = np.clip(np.rint(rgba[..., :3] + result * (1 - alpha)), 0, 255)
+            a = self._transition_layer(span.outgoing, time, frame_index, width, height)
+            b = self._transition_layer(span.incoming, time, frame_index, width, height)
+            rgba = a
+            for i, transition in enumerate(span.transitions):
+                start, end = span.bounds_for(transition)
+                if time <= start:
+                    continue
+                progress = 1 if time >= end else (time - start) / (end - start)
+                key = (span.incoming.id, i)
+                stream = self.xfades.get(key) or transitions.XFadeStream()
+                streams[key] = stream
+                rgba = transitions.blend(rgba, b, transition.kind, progress, stream=stream)
+            foreground = cv2.cvtColor(rgba, cv2.COLOR_RGBA2RGB)
+            if result is None:
+                # RGB déjà prémultiplié : sur fond noir, aucune multiplication.
+                result = foreground
+            else:
+                inv = cv2.bitwise_not(cv2.extractChannel(rgba, 3))
+                cv2.multiply(result, cv2.cvtColor(inv, cv2.COLOR_GRAY2RGB), result, scale=1 / 255)
+                cv2.add(result, foreground, result)
+        self.xfades = streams
         return result
 
     def _source(self, clip, identity, source_time):
@@ -160,7 +198,8 @@ class TimelineRenderer:
         return image
 
     @staticmethod
-    def _composite(canvas, image, transform, effects=(), local_t=0.0, duration=1.0, frame_index=0):
+    def _composite(canvas, image, transform, effects=(), local_t=0.0, duration=1.0, frame_index=0,
+                   opacity=1.0):
         height, width = canvas.shape[:2]
         h, w = image.shape[:2]
         x, y, box_w, box_h = fitted_bounds(transform, w, h, width / height)
@@ -188,7 +227,8 @@ class TimelineRenderer:
             return
         interpolation = (cv2.INTER_AREA if w <= image.shape[1] and h <= image.shape[0]
                          else cv2.INTER_LANCZOS4)
-        resized = cv2.resize(image, (w, h), interpolation=interpolation)
+        resized = (image if image.shape[:2] == (h, w) else
+                   cv2.resize(image, (w, h), interpolation=interpolation))
         # Effets appliqués à la taille d'affichage : leur coût ne dépend pas de la source.
         scaled = video_effects.apply(resized, effects, local_t, duration, frame_index)
         if t.flip_horizontal or t.flip_vertical:
@@ -200,14 +240,16 @@ class TimelineRenderer:
             TimelineRenderer._composite_rotated(target, scaled, matrix)
             return
         scaled = scaled[y0 - y:y1 - y, x0 - x:x1 - x]
-        if target.shape[2] == 4:
+        if opacity < 1.0:
             if scaled.shape[2] == 4:
-                target[..., 3] = scaled[..., 3]
-                alpha = scaled[..., 3:4].astype(np.float32) / 255
-                target[..., :3] = np.rint(scaled[..., :3] * alpha)
+                scaled = scaled.copy()
+                scaled[:, :, 3] = np.rint(scaled[:, :, 3] * opacity).astype(np.uint8)
             else:
-                target[..., :3] = scaled
-                target[..., 3] = 255
+                alpha_ch = np.full((*scaled.shape[:2], 1), round(opacity * 255), dtype=np.uint8)
+                scaled = np.concatenate([scaled, alpha_ch], axis=2)
+        if target.shape[2] == 4:
+            conversion = cv2.COLOR_RGBA2mRGBA if scaled.shape[2] == 4 else cv2.COLOR_RGB2RGBA
+            cv2.cvtColor(scaled, conversion, dst=target)
             return
         if scaled.shape[2] == 4:
             alpha = scaled[:, :, 3:4].astype(np.float32) / 255
@@ -235,3 +277,4 @@ class TimelineRenderer:
             decoder.close()
         self.decoders.clear()
         self.cache.clear()
+        self.xfades.clear()

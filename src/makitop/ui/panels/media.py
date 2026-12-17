@@ -11,6 +11,7 @@ from makitop.model.media import Media, MediaKind
 from makitop.ui.panels import effects as effects_panel
 from makitop.ui.panels import text_presets
 from makitop.ui.panels import transitions as transitions_panel
+from makitop.ui.dialogs import missing_media
 from makitop.ui.scale import px, pxf
 
 TAG = "media_panel"
@@ -54,6 +55,7 @@ _lock = threading.Lock()
 _on_selected: Callable[[Media], None] | None = None
 _on_add_media: Callable[[], None] | None = None
 _on_add_to_timeline: Callable[[Media], None] | None = None
+_on_double_clicked: Callable[[Media], None] | None = None
 _on_delete_media: Callable[[Media], None] | None = None
 _right_clicked_media: Media | None = None
 _active_filter: MediaKind | None = None
@@ -185,6 +187,8 @@ def create(
         
     with dpg.item_handler_registry(tag=_CLICK_HANDLER):
         dpg.add_item_clicked_handler(button=dpg.mvMouseButton_Left, callback=_on_media_clicked)
+        dpg.add_item_double_clicked_handler(button=dpg.mvMouseButton_Left,
+                                            callback=_on_media_double_clicked)
         dpg.add_item_clicked_handler(button=dpg.mvMouseButton_Right, callback=_on_media_right_clicked)
         dpg.add_item_hover_handler(callback=_on_media_hover)
         dpg.add_item_clicked_handler(button=dpg.mvMouseButton_Left, callback=_on_media_press)
@@ -280,6 +284,9 @@ def create(
                         
                         dpg.add_spacer(height=px(8))
                         dpg.add_group(tag=_GRID_TAG)
+                    elif key == "bibliotheque":
+                        dpg.add_spacer(height=px(12))
+                        dpg.add_text("🚧 En construction", color=(180, 140, 60, 255))
                     elif key == "effects":
                         effects_panel.build()
                     elif key == "text":
@@ -340,8 +347,19 @@ def _update_title_spacer() -> None:
 
 
 def _on_media_clicked(sender, app_data) -> None:
+    media = dpg.get_item_user_data(app_data[1])
+    if isinstance(media, Media) and not media.path.is_file():
+        missing_media._choose_file_for(media)
+        return
     if _on_selected is not None:
-        _on_selected(dpg.get_item_user_data(app_data[1]))
+        _on_selected(media)
+
+
+def _on_media_double_clicked(sender, app_data) -> None:
+    if _on_double_clicked is not None:
+        media = dpg.get_item_user_data(app_data[1])
+        if isinstance(media, Media):
+            _on_double_clicked(media)
 
 
 def _on_media_right_clicked(sender, app_data) -> None:
@@ -417,7 +435,7 @@ def _on_media_press(sender, app_data) -> None:
     """Capte le mouse-down directement sur l'item — plus fiable que l'état hover."""
     global _drag_candidate, _drag_start_pos
     media = dpg.get_item_user_data(app_data[1])
-    if isinstance(media, Media):
+    if isinstance(media, Media) and media.path.is_file():
         _drag_candidate = media
         _drag_start_pos = dpg.get_mouse_pos(local=False)
 
@@ -512,6 +530,11 @@ def _redraw_ghost(media: Media) -> None:
 def bind_delete_media(fn: Callable[[Media], None]) -> None:
     global _on_delete_media
     _on_delete_media = fn
+
+
+def bind_double_click(fn: Callable[[Media], None]) -> None:
+    global _on_double_clicked
+    _on_double_clicked = fn
 
 
 def show_section(key: str) -> None:
@@ -656,19 +679,31 @@ def _append(media: Media, cols: int) -> None:
         parent=draw_tag,
     )
     _draw_overlays(draw_tag, media)
+    if not media.path.is_file():
+        _draw_missing_overlay(draw_tag)
 
     name = _truncate(media.path.stem, _THUMB_W)
     text_w = dpg.get_text_size(name)[0]
     indent = max(0, int((_THUMB_W - text_w) / 2))
     name_tag = dpg.add_text(name, indent=indent, parent=item_tag, user_data=media)
     dpg.bind_item_handler_registry(name_tag, _CLICK_HANDLER)
-    if not media.path.is_file():
-        # Fichier déplacé ou supprimé : la fenêtre « Médias introuvables » permet de le relier.
-        label = "Introuvable"
-        indent = max(0, int((_THUMB_W - dpg.get_text_size(label)[0]) / 2))
-        dpg.add_text(label, parent=item_tag, indent=indent, color=_MISSING_COLOR)
 
     _item_count += 1
+
+
+def _draw_missing_overlay(draw_tag: str) -> None:
+    tw, th = _THUMB_W, _THUMB_H
+    dpg.draw_rectangle((0, 0), (tw - 1, th - 1),
+                       fill=(30, 10, 10, 200), color=(0, 0, 0, 0), parent=draw_tag)
+    label = "Introuvable"
+    text_w, text_h = dpg.get_text_size(label)
+    tx = (tw - text_w) / 2
+    ty = (th - text_h) / 2
+    pad = _BADGE_PAD + px(1)
+    dpg.draw_rectangle((tx - pad, ty - pad), (tx + text_w + pad, ty + text_h + pad),
+                       fill=(*_MISSING_COLOR, 220), color=(0, 0, 0, 0),
+                       rounding=px(3), parent=draw_tag)
+    dpg.draw_text((tx, ty), label, color=(255, 255, 255, 255), parent=draw_tag)
 
 
 def _draw_overlays(draw_tag: str, media: Media) -> None:

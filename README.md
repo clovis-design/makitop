@@ -23,6 +23,17 @@ sudo apt-get install libportaudio2
 uv run makitop
 ```
 
+## Médias introuvables
+
+Si un fichier source est déplacé ou supprimé après l'import, sa miniature affiche
+**Introuvable** et il ne peut plus être glissé dans la timeline. Les clips déjà
+présents dans la timeline apparaissent en rouge avec le label **INTROUVABLE**.
+
+Cliquer sur la miniature d'un média introuvable ouvre une boîte de dialogue pour
+indiquer son nouvel emplacement. Les autres médias manquants du même dossier sont
+retrouvés automatiquement. Cette fenêtre s'ouvre aussi au chargement d'un projet
+si des fichiers sont absents (**Fichier → Médias introuvables**).
+
 ## Composer plusieurs médias
 
 Glisser une vidéo ou une photo depuis les médias vers le cadre de prévisualisation.
@@ -43,7 +54,7 @@ inverse le haut et le bas. Hors mode
 le calque sélectionné avec la souris.
 
 La timeline règle la position et la durée des clips ; le panneau **Propriétés**
-permet de changer leur ordre, leur volume ou de les rendre muets.
+permet de changer leur ordre, leur volume, d'appliquer un **fondu d'entrée/sortie audio** ou de les rendre muets.
 Voir le [guide de composition et de lecture](docs/timeline-playback.md).
 
 Dans **Propriétés → Vidéo → Temps**, le curseur **Vitesse** propose des valeurs
@@ -97,8 +108,9 @@ dans un montage à 120 fps : aucune interpolation artificielle n'est appliquée.
 
 ## Animer avec des images clés
 
-Les propriétés **Position X, Position Y, Largeur, Hauteur et Volume** peuvent évoluer
-dans le temps, sur les vidéos comme sur les images fixes (volume pour les médias sonores).
+Les propriétés **Position X, Position Y, Zoom, Largeur, Hauteur, Opacité et Volume**
+peuvent évoluer dans le temps, sur les vidéos comme sur les images fixes (volume et
+opacité pour les médias sonores se limitent respectivement à volume et opacité).
 
 1. Sélectionner un clip et placer la tête de lecture au début de l'animation.
 2. Dans **Propriétés**, régler la valeur puis cliquer sur **+ clé** à côté du réglage.
@@ -107,7 +119,7 @@ dans le temps, sur les vidéos comme sur les images fixes (volume pour les médi
    Le déplacement/redimensionnement à la souris suit la même règle.
 4. Lancer la lecture : les valeurs intermédiaires sont calculées automatiquement.
 
-Cocher **Images clés** dans la timeline pour déplier les cinq lignes sous la piste
+Cocher **Images clés** dans la timeline pour déplier les lignes correspondantes sous la piste
 du clip sélectionné. Les clés sont des **losanges bleus**, et la clé sélectionnée
 est **jaune**. Cliquer sur un losange place la lecture à cet instant ; le glisser
 horizontalement déplace la clé, avec alignement sur la cadence du projet au relâchement.
@@ -137,12 +149,26 @@ dans **Transitions**. Le catalogue couvre les préréglages vidéo de
 balayages, glissements, iris, diagonales, bandes, zoom et autres effets.
 Les préréglages disponibles dépendent de la version de FFmpeg fournie par PyAV.
 
-Le repère **T** indique la zone dans la timeline. Dans **Propriétés →
-Transition**, modifiez sa durée ou retirez-la. Les clips ne sont pas déplacés :
-sur une coupe, la transition est centrée sur la jonction ; quand les clips se
-chevauchent, elle démarre au début du chevauchement. Sa durée est limitée par
-la place disponible. Le lecteur et l’export utilisent le même rendu, y compris
-le fondu audio lorsque les sources ont du son.
+Chaque clic ajoute une transition au même clip d’arrivée. Par exemple, cliquez
+sur **Poussée ←**, puis **Fondu enchaîné** pour combiner le glissement et le
+fondu. Cliquez sur le rectangle vertical à la jonction. Si les clips sont sur
+deux pistes, cliquez sur l’une des deux moitiés : elles représentent la même
+jonction. Le lecteur affiche le milieu de la transition et ses réglages apparaissent
+en tête du panneau **Propriétés**, également accessible depuis le bouton de la timeline.
+Vous pouvez y saisir les deux durées en secondes et valider avec Entrée.
+Tirez la barre sur le clip sortant pour régler le temps avant la coupe,
+et celle du clip entrant pour régler le temps après. Les durées en secondes
+s’affichent dans la timeline pendant le geste. Les autres transitions de la pile
+gardent leurs réglages. La liste numérotée de la timeline permet de choisir la
+transition à régler, de la déplacer avec **Monter / Descendre** ou de la retirer.
+
+À l’ajout, le placement reste automatique. Les clips ne sont pas déplacés :
+sur une coupe, la transition est centrée si possible, puis décalée ou raccourcie
+selon les images disponibles avant et après les points de coupe. Quand les clips
+se chevauchent, elle démarre au début du chevauchement. Pour garder les deux
+vidéos en mouvement quand les rushs sont utilisés en entier, faites-les se
+chevaucher : sans images supplémentaires, le lecteur doit maintenir les images
+de bord. L’export utilise le même rendu que le lecteur, y compris le fondu audio.
 
 ## Exporter en MP4
 
